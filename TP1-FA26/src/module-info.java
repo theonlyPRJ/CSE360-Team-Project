@@ -3,7 +3,7 @@ module FoundationsF26 {
 	requires java.sql;
 	
 	requires org.junit.jupiter.api;
-	exports guiStaffCurator;
+//	exports guiStaffCurator;
 	exports testing;
 	
 	opens applicationMain to javafx.graphics, javafx.fxml;
