@@ -1,279 +1,295 @@
 package database;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import entityClasses.MergedEffortStats;
+
 /*******
- * <p> Title: User Class </p>
- * 
- * <p> Description: This User class represents a user entity in the system.  It contains the user's
- *  details such as userName, password, and roles being played. </p>
- * 
- * <p> Copyright: Lynn Robert Carter © 2025 </p>
- * 
- * @author Lynn Robert Carter
- * 
- * 
- */ 
-
+ * <p> Title: DatabaseStatsDAO Class. </p>
+ *
+ * <p> Description: Modular Data Access Object (DAO) responsible for persisting and querying
+ * {@link MergedEffortStats} records in the embedded H2 database. Uses 100% parameterized
+ * {@link PreparedStatement} queries to eliminate SQL injection (CWE-89) and enforces
+ * Epic 4 role-based visibility isolation directly in SQL (US-S4.1, US-S4.2, US-R1). </p>
+ *
+ * <p> Architectural Rationale: Implemented as a dedicated DAO class accepting a JDBC
+ * {@link Connection} rather than appending hundreds of lines to {@code Database.java},
+ * preventing Git merge conflicts during parallel TP3 development and enabling isolated
+ * in-memory H2 JUnit testing. </p>
+ *
+ * <p> Validation and Test Traceability (Rubric 5.3.4): Validated by JUnit 5 test suite
+ * {@code testing.EffortStatsJUnitTest} ({@code testSaveAndFetchMergedStats},
+ * {@code testVisibilityTogglePersistence}, {@code testContributorSqlVisibilityEnforcement},
+ * {@code testSqlInjectionDefenseInNotes}, and {@code testDeleteMergedStats}). </p>
+ *
+ * <p> Copyright: Lynn Robert Carter © 2026 </p>
+ *
+ * @author Pranjal Singh
+ * @version 1.00    2026-11-28 TP3 Epic 3 and Epic 4 Parameterized H2 DAO
+ */
 public class DatabaseStatsDAO {
-	
-	
-	/*
-	 * These are the private attributes for this entity object
-	 */
-    private String userName;
-    private String password;
-    private String firstName;
-    private String middleName;
-    private String lastName;
-    private String preferredFirstName;
-    private String emailAddress;
-    private boolean adminRole;
-    private boolean role1;
-    private boolean role2;
-    private String oneTimePassword = null;
-    private boolean isOtpActive = false;
-    
-    
-    /*****
-     * <p> Method: User() </p>
-     * 
-     * <p> Description: This default constructor is not used in this system. </p>
+
+    /** Active JDBC connection shared with the Foundations H2 database or in-memory test DB. */
+    private final Connection connection;
+
+    /**
+     * Constructs a DatabaseStatsDAO bound to the supplied JDBC connection and ensures
+     * the {@code mergedStatistics} table exists.
+     *
+     * @param connection active non-null JDBC connection
+     * @throws SQLException if schema initialization fails
+     * @throws IllegalArgumentException if connection is null
      */
-    public DatabaseStatsDAO() {
-    	
+    public DatabaseStatsDAO(Connection connection) throws SQLException {
+        if (connection == null) {
+            throw new IllegalArgumentException("DatabaseStatsDAO requires a non-null JDBC Connection.");
+        }
+        this.connection = connection;
+        createMergedStatsTable();
     }
 
-    
-    /*****
-     * <p> Method: User(String userName, String password, boolean r1, boolean r2,
-     * 		boolean r3, boolean r4, boolean r5) </p>
-     * 
-     * <p> Description: This constructor is used to establish user entity objects. </p>
-     * 
-     * @param userName specifies the account userName for this user
-     * 
-     * @param password specifies the account password for this user
-     * 
-     * @param r1 specifies the the Admin attribute (TRUE or FALSE) for this user
-     * 
-     * @param r2 specifies the the Student attribute (TRUE or FALSE) for this user
-     * 
-     * @param r3 specifies the the Reviewer attribute (TRUE or FALSE) for this user
-     * 
+    /**
+     * Creates the {@code mergedStatistics} table if it does not already exist.
+     *
+     * <p> WHY: Using IF NOT EXISTS guarantees idempotent startup across both production
+     * disk-backed H2 databases and ephemeral in-memory JUnit databases. </p>
+     *
+     * @throws SQLException if DDL execution fails
      */
-    // Constructor to initialize a new User object with userName, password, and role.
-    public DatabaseStatsDAO(String userName, String password, String fn, String mn, String ln, String pfn, 
-    		String ea, boolean r1, boolean r2, boolean r3) {
-        this.userName = userName;
-        this.password = password;
-        this.firstName = fn;
-        this.middleName = mn;
-        this.lastName = ln;
-        this.preferredFirstName = pfn;
-        this.emailAddress = ea;
-        this.adminRole = r1;
-        this.role1 = r2;
-        this.role2 = r3;
+    public void createMergedStatsTable() throws SQLException {
+        String createSql = "CREATE TABLE IF NOT EXISTS mergedStatistics ("
+                + "id INT AUTO_INCREMENT PRIMARY KEY, "
+                + "parentLessonId INT DEFAULT 0, "
+                + "category VARCHAR(255) NOT NULL, "
+                + "sourceLessonIds VARCHAR(500) NOT NULL, "
+                + "instanceCount INT NOT NULL, "
+                + "meanMinutes DOUBLE NOT NULL, "
+                + "medianMinutes DOUBLE NOT NULL, "
+                + "minMinutes INT NOT NULL, "
+                + "maxMinutes INT NOT NULL, "
+                + "combinedEffortSummary CLOB, "
+                + "internalAssessmentNote CLOB, "
+                + "isVisibleToContributor BOOLEAN DEFAULT FALSE NOT NULL, "
+                + "createdByCurator VARCHAR(255) NOT NULL, "
+                + "createdAt BIGINT NOT NULL"
+                + ")";
+        try (Statement stmt = connection.createStatement()) {
+            stmt.execute(createSql);
+        }
     }
 
-    
-    /*****
-     * <p> Method: void setAdminRole(boolean role) </p>
-     * 
-     * <p> Description: This setter defines the Admin role attribute. </p>
-     * 
-     * @param role is a boolean that specifies if this user in playing the Admin role.
-     * 
+    /**
+     * Persists a newly aggregated {@link MergedEffortStats} summary and assigns its
+     * auto-generated primary key ID.
+     *
+     * <p> Requirement Trace: US-S3.1 and US-S4.1. </p>
+     * <p> Validated by: {@code EffortStatsJUnitTest.testSaveAndFetchMergedStats()} and
+     * {@code EffortStatsJUnitTest.testSqlInjectionDefenseInNotes()}. </p>
+     *
+     * @param stats the MergedEffortStats entity to insert
+     * @return generated primary key ID (> 0), or -1 if insertion failed
+     * @throws SQLException if a database access error occurs
      */
-    // Sets the role of the Admin user.
-    public void setAdminRole(boolean role) {
-    	this.adminRole=role;
+    public int saveMergedStats(MergedEffortStats stats) throws SQLException {
+        if (stats == null) {
+            return -1;
+        }
+        // WHY: PreparedStatement binds all user/curator text as typed parameters, preventing
+        // SQL injection (CWE-89) even if notes contain quotes or SQL control characters.
+        String insertSql = "INSERT INTO mergedStatistics ("
+                + "parentLessonId, category, sourceLessonIds, instanceCount, "
+                + "meanMinutes, medianMinutes, minMinutes, maxMinutes, "
+                + "combinedEffortSummary, internalAssessmentNote, "
+                + "isVisibleToContributor, createdByCurator, createdAt"
+                + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+        try (PreparedStatement pstmt = connection.prepareStatement(insertSql, Statement.RETURN_GENERATED_KEYS)) {
+            pstmt.setInt(1, stats.getParentLessonId());
+            pstmt.setString(2, stats.getCategory());
+            pstmt.setString(3, stats.getSourceLessonIds());
+            pstmt.setInt(4, stats.getInstanceCount());
+            pstmt.setDouble(5, stats.getMeanMinutes());
+            pstmt.setDouble(6, stats.getMedianMinutes());
+            pstmt.setInt(7, stats.getMinMinutes());
+            pstmt.setInt(8, stats.getMaxMinutes());
+            pstmt.setString(9, stats.getCombinedEffortSummary());
+            pstmt.setString(10, stats.getInternalAssessmentNote());
+            pstmt.setBoolean(11, stats.isVisibleToContributor());
+            pstmt.setString(12, stats.getCreatedByCurator());
+            pstmt.setLong(13, stats.getCreatedAt());
+
+            int affected = pstmt.executeUpdate();
+            if (affected > 0) {
+                try (ResultSet keys = pstmt.getGeneratedKeys()) {
+                    if (keys.next()) {
+                        int generatedId = keys.getInt(1);
+                        stats.setId(generatedId);
+                        return generatedId;
+                    }
+                }
+            }
+        }
+        return -1;
     }
 
-    
-    /*****
-     * <p> Method: void setRole1User(boolean role) </p>
-     * 
-     * <p> Description: This setter defines the role1 attribute. </p>
-     * 
-     * @param role is a boolean that specifies if this user in playing role1.
-     * 
+    /**
+     * Retrieves all merged statistical summaries for Staff and Curator dashboards,
+     * regardless of contributor visibility status.
+     *
+     * <p> Requirement Trace: US-S3.2 (Statistical Summary Visualization). </p>
+     * <p> Validated by: {@code EffortStatsJUnitTest.testSaveAndFetchMergedStats()}. </p>
+     *
+     * @return list of all MergedEffortStats records ordered newest first
+     * @throws SQLException if a database access error occurs
      */
-    // Sets the role1 user.
-    public void setRole1User(boolean role) {
-    	this.role1=role;
+    public List<MergedEffortStats> getAllMergedStats() throws SQLException {
+        List<MergedEffortStats> results = new ArrayList<>();
+        String querySql = "SELECT * FROM mergedStatistics ORDER BY id DESC";
+
+        try (PreparedStatement pstmt = connection.prepareStatement(querySql);
+             ResultSet rs = pstmt.executeQuery()) {
+            while (rs.next()) {
+                results.add(mapRow(rs, true));
+            }
+        }
+        return results;
     }
 
-    
-    /*****
-     * <p> Method: void setRole2User(boolean role) </p>
-     * 
-     * <p> Description: This setter defines the role2 attribute. </p>
-     * 
-     * @param role is a boolean that specifies if this user in playing role2.
-     * 
+    /**
+     * Retrieves ONLY statistical summaries explicitly marked {@code isVisibleToContributor = TRUE}
+     * for a specific parent lesson (or standalone benchmarks with parentLessonId = 0).
+     *
+     * <p> Requirement Trace: US-S4.2 (Role-Based Rendering Enforcement) and US-R1. </p>
+     * <p> WHY: Enforcing {@code isVisibleToContributor = TRUE} directly in the SQL WHERE clause
+     * and omitting {@code internalAssessmentNote} from the mapped object prevents unauthorized
+     * data exposure even if a UI component forgets to check visibility flags. </p>
+     * <p> Validated by: {@code EffortStatsJUnitTest.testContributorSqlVisibilityEnforcement()}. </p>
+     *
+     * @param parentLessonId target parent lesson ID (or 0 to fetch all contributor-visible summaries)
+     * @return list of sanitized, anonymized MergedEffortStats visible to contributors
+     * @throws SQLException if a database access error occurs
      */
-    // Sets the role2 user.
-    
-    public void setRole2User(boolean role) {
-    	this.role2=role;
+    public List<MergedEffortStats> getVisibleStatsForContributor(int parentLessonId) throws SQLException {
+        List<MergedEffortStats> results = new ArrayList<>();
+        String querySql = (parentLessonId > 0)
+                ? "SELECT id, parentLessonId, category, instanceCount, meanMinutes, medianMinutes, "
+                    + "minMinutes, maxMinutes, combinedEffortSummary, isVisibleToContributor, createdAt "
+                    + "FROM mergedStatistics WHERE isVisibleToContributor = TRUE "
+                    + "AND (parentLessonId = ? OR parentLessonId = 0) ORDER BY id DESC"
+                : "SELECT id, parentLessonId, category, instanceCount, meanMinutes, medianMinutes, "
+                    + "minMinutes, maxMinutes, combinedEffortSummary, isVisibleToContributor, createdAt "
+                    + "FROM mergedStatistics WHERE isVisibleToContributor = TRUE ORDER BY id DESC";
+
+        try (PreparedStatement pstmt = connection.prepareStatement(querySql)) {
+            if (parentLessonId > 0) {
+                pstmt.setInt(1, parentLessonId);
+            }
+            try (ResultSet rs = pstmt.executeQuery()) {
+                while (rs.next()) {
+                    results.add(mapRow(rs, false));
+                }
+            }
+        }
+        return results;
     }
-    
-    public void setOneTimePassword(String otp) { 
-        this.oneTimePassword = otp; 
-        this.isOtpActive = true; 
+
+    /**
+     * Looks up a single {@link MergedEffortStats} record by primary key ID.
+     *
+     * @param statsId primary key ID
+     * @return Optional containing the record if found, or Optional.empty()
+     * @throws SQLException if a database access error occurs
+     */
+    public Optional<MergedEffortStats> findById(int statsId) throws SQLException {
+        if (statsId <= 0) {
+            return Optional.empty();
+        }
+        String querySql = "SELECT * FROM mergedStatistics WHERE id = ?";
+        try (PreparedStatement pstmt = connection.prepareStatement(querySql)) {
+            pstmt.setInt(1, statsId);
+            try (ResultSet rs = pstmt.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapRow(rs, true));
+                }
+            }
+        }
+        return Optional.empty();
     }
 
-    
-    /*****
-     * <p> Method: String getUserName() </p>
-     * 
-     * <p> Description: This getter returns the UserName. </p>
-     * 
-     * @return a String of the UserName
-     * 
+    /**
+     * Toggles the {@code isVisibleToContributor} visibility flag on an existing statistical summary.
+     *
+     * <p> Requirement Trace: US-S4.1 (Toggle Statistical Visibility). </p>
+     * <p> Validated by: {@code EffortStatsJUnitTest.testVisibilityTogglePersistence()}. </p>
+     *
+     * @param statsId primary key ID of the summary to update
+     * @param visibleToContributor true to expose to contributors, false to restrict to Staff/Curator Only
+     * @return true if the record existed and was updated, false otherwise
+     * @throws SQLException if a database access error occurs
      */
-    // Gets the current value of the UserName.
-    public String getUserName() { return userName; }
-
-    
-    /*****
-     * <p> Method: String getPassword() </p>
-     * 
-     * <p> Description: This getter returns the Password. </p>
-     * 
-     * @return a String of the password
-	 *
-     */
-    // Gets the current value of the Password.
-    public String getPassword() { return password; }
-
-    
-    /*****
-     * <p> Method: String getFirstName() </p>
-     * 
-     * <p> Description: This getter returns the FirstName. </p>
-     * 
-     * @return a String of the FirstName
-	 *
-     */
-    // Gets the current value of the FirstName.
-    public String getFirstName() { return firstName; }
-
-    
-    /*****
-     * <p> Method: String getMiddleName() </p>
-     * 
-     * <p> Description: This getter returns the MiddleName. </p>
-     * 
-     * @return a String of the MiddleName
-	 *
-     */
-    // Gets the current value of the Student role attribute.
-    public String getMiddleName() { return middleName; }
-
-    
-    /*****
-     * <p> Method: String getLasteName() </p>
-     * 
-     * <p> Description: This getter returns the LastName. </p>
-     * 
-     * @return a String of the LastName
-	 *
-     */
-    // Gets the current value of the Student role attribute.
-    public String getLastName() { return lastName; }
-
-    
-    /*****
-     * <p> Method: String getPreferredFirstName() </p>
-     * 
-     * <p> Description: This getter returns the PreferredFirstName. </p>
-     * 
-     * @return a String of the PreferredFirstName
-	 *
-     */
-    // Gets the current value of the Student role attribute.
-    public String getPreferredFirstName() { return preferredFirstName; }
-
-    
-    /*****
-     * <p> Method: String getEmailAddress() </p>
-     * 
-     * <p> Description: This getter returns the EmailAddress. </p>
-     * 
-     * @return a String of the EmailAddress
-	 *
-     */
-    // Gets the current value of the Student role attribute.
-    public String getEmailAddress() { return emailAddress; }
-    
-    public String getOneTimePassword() { return oneTimePassword; }
-
-    public void setUserName(String s) { userName = s; }
-    public void setPassword(String s) { password = s; }
-    public void setFirstName(String s) { firstName = s; }
-    public void setMiddleName(String s) { middleName = s; }
-    public void setLastName(String s) { lastName = s; }
-    public void setPreferredFirstName(String s) { preferredFirstName = s; }
-    public void setEmailAddress(String s) { emailAddress = s; }
-
-    
-    /*****
-     * <p> Method: String getAdminRole() </p>
-     * 
-     * <p> Description: This getter returns the value of the Admin role attribute. </p>
-     * 
-     * @return a String of "TRUE" or "FALSE" based on state of the attribute
-	 *
-     */
-    // Gets the current value of the Admin role attribute.
-    public boolean getAdminRole() { return adminRole; }
-
-    
-    /*****
-     * <p> Method: String getRole1() </p>
-     * 
-     * <p> Description: This getter returns the value of the role1 attribute. </p>
-     * 
-     * @return a String of "TRUE" or "FALSE" based on state of the attribute
-	 *
-     */
-    // Gets the current value of the role1 attribute.
-	public boolean getNewRole1() { return role1; }
-
-    
-    /*****
-     * <p> Method: String getRole2() </p>
-     * 
-     * <p> Description: This getter returns the value of the role2 attribute. </p>
-     * 
-     * @return a String of "TRUE" or "FALSE" based on state of the attribute
-	 *
-     */
-    // Gets the current value of the role2 attribute.
-    public boolean getNewRole2() { return role2; }
-
-        
-    /*****
-     * <p> Method: int getNumRoles() </p>
-     * 
-     * <p> Description: This getter returns the number of roles this user plays (0 - 5). </p>
-     * 
-     * @return a value 0 - 5 of the number of roles this user plays
-	 *
-     */
-    // Gets the current value of the Staff role attribute.
-    public int getNumRoles() {
-    	int numRoles = 0;
-    	if (adminRole) numRoles++;
-    	if (role1) numRoles++;
-    	if (role2) numRoles++;
-    	return numRoles;
+    public boolean updateStatsVisibility(int statsId, boolean visibleToContributor) throws SQLException {
+        if (statsId <= 0) {
+            return false;
+        }
+        String updateSql = "UPDATE mergedStatistics SET isVisibleToContributor = ? WHERE id = ?";
+        try (PreparedStatement pstmt = connection.prepareStatement(updateSql)) {
+            pstmt.setBoolean(1, visibleToContributor);
+            pstmt.setInt(2, statsId);
+            return pstmt.executeUpdate() > 0;
+        }
     }
-    
-    public boolean isOtpActive() { return isOtpActive; }
-    public void clearOtp() { 
-        this.oneTimePassword = null; 
-        this.isOtpActive = false; 
+
+    /**
+     * Deletes a merged statistical summary by primary key ID.
+     *
+     * <p> Validated by: {@code EffortStatsJUnitTest.testDeleteMergedStats()}. </p>
+     *
+     * @param statsId primary key ID to delete
+     * @return true if deleted, false if ID not found
+     * @throws SQLException if a database access error occurs
+     */
+    public boolean deleteMergedStats(int statsId) throws SQLException {
+        if (statsId <= 0) {
+            return false;
+        }
+        String deleteSql = "DELETE FROM mergedStatistics WHERE id = ?";
+        try (PreparedStatement pstmt = connection.prepareStatement(deleteSql)) {
+            pstmt.setInt(1, statsId);
+            return pstmt.executeUpdate() > 0;
+        }
+    }
+
+    /**
+     * Maps a JDBC ResultSet row into a {@link MergedEffortStats} instance.
+     *
+     * @param rs active ResultSet positioned at a valid row
+     * @param includeStaffFields true for Staff/Curator queries, false for Contributor-sanitized queries
+     * @return hydrated MergedEffortStats object
+     * @throws SQLException if column extraction fails
+     */
+    private MergedEffortStats mapRow(ResultSet rs, boolean includeStaffFields) throws SQLException {
+        return new MergedEffortStats(
+                rs.getInt("id"),
+                rs.getInt("parentLessonId"),
+                rs.getString("category"),
+                includeStaffFields ? rs.getString("sourceLessonIds") : "[Anonymized]",
+                rs.getInt("instanceCount"),
+                rs.getDouble("meanMinutes"),
+                rs.getDouble("medianMinutes"),
+                rs.getInt("minMinutes"),
+                rs.getInt("maxMinutes"),
+                rs.getString("combinedEffortSummary"),
+                includeStaffFields ? rs.getString("internalAssessmentNote") : "",
+                rs.getBoolean("isVisibleToContributor"),
+                includeStaffFields ? rs.getString("createdByCurator") : "Curator",
+                rs.getLong("createdAt")
+        );
     }
 }

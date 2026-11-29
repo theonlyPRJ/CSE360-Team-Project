@@ -118,6 +118,8 @@ public class ViewEffortStatsPane extends BorderPane {
 
     /**
      * Builds the top section containing the multi-select LessonLearned table and merge controls (US-S3.1).
+     *
+     * @return configured VBox containing the source lesson table and merge toolbar
      */
     private VBox buildTopSection() {
         VBox box = new VBox(8);
@@ -153,7 +155,14 @@ public class ViewEffortStatsPane extends BorderPane {
         colEffort.setPrefWidth(320);
         colEffort.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().getTeamEffort()));
 
-        tableSourceLessons.getColumns().setAll(colId, colTitle, colCat, colTime, colEffort);
+        // WHY: Use individual add() calls instead of varargs setAll() to avoid Java 25
+        // generic array creation warnings/errors when mixing Integer and String columns.
+        tableSourceLessons.getColumns().clear();
+        tableSourceLessons.getColumns().add(colId);
+        tableSourceLessons.getColumns().add(colTitle);
+        tableSourceLessons.getColumns().add(colCat);
+        tableSourceLessons.getColumns().add(colTime);
+        tableSourceLessons.getColumns().add(colEffort);
         tableSourceLessons.setItems(lessonItems);
 
         textParentLessonId.setPromptText("Parent Lesson ID (0 = Standalone)");
@@ -177,6 +186,8 @@ public class ViewEffortStatsPane extends BorderPane {
 
     /**
      * Builds the bottom section displaying merged statistics and visibility toggle controls (US-S3.2, US-S4.1, US-S4.2).
+     *
+     * @return configured VBox containing the merged statistics table and visibility controls
      */
     private VBox buildBottomStatsSection() {
         VBox box = new VBox(8);
@@ -227,9 +238,18 @@ public class ViewEffortStatsPane extends BorderPane {
         colSummary.setPrefWidth(260);
         colSummary.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().getCombinedEffortSummary()));
 
-        tableMergedStats.getColumns().setAll(
-                colStatId, colParent, colCat, colCount, colMean, colMedian, colMin, colMax, colVis, colSummary
-        );
+        // WHY: Add columns individually to prevent unchecked generic varargs warnings across mixed column types.
+        tableMergedStats.getColumns().clear();
+        tableMergedStats.getColumns().add(colStatId);
+        tableMergedStats.getColumns().add(colParent);
+        tableMergedStats.getColumns().add(colCat);
+        tableMergedStats.getColumns().add(colCount);
+        tableMergedStats.getColumns().add(colMean);
+        tableMergedStats.getColumns().add(colMedian);
+        tableMergedStats.getColumns().add(colMin);
+        tableMergedStats.getColumns().add(colMax);
+        tableMergedStats.getColumns().add(colVis);
+        tableMergedStats.getColumns().add(colSummary);
         tableMergedStats.setItems(statsItems);
         VBox.setVgrow(tableMergedStats, Priority.ALWAYS);
 
@@ -363,16 +383,23 @@ public class ViewEffortStatsPane extends BorderPane {
     }
 
     /**
-     * Reloads all statistical summaries for the full Curator/Staff view.
+     * Reloads all merged statistical summaries from persistent storage for the Curator view.
      */
-    public void refreshCuratorStatsTable() {
+    private void refreshCuratorStatsTable() {
         try {
-            statsItems.setAll(statsDAO.getAllMergedStats());
+            List<MergedEffortStats> allStats = statsDAO.getAllMergedStats();
+            statsItems.setAll(allStats);
         } catch (SQLException ex) {
-            setStatus("Database error loading statistics: " + ex.getMessage(), "#DC2626");
+            setStatus("Database error loading merged statistics: " + ex.getMessage(), "#DC2626");
         }
     }
 
+    /**
+     * Updates the bottom status label text and color.
+     *
+     * @param message status message to display
+     * @param hexColor CSS hex color string (e.g., "#16A34A")
+     */
     private void setStatus(String message, String hexColor) {
         labelStatus.setText(message);
         labelStatus.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: " + hexColor + ";");
