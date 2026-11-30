@@ -165,7 +165,7 @@ public class ControllerUserLogin {
 			} else if (user.getNewRole2()) {
 				loginResult = theDatabase.loginRole2(user);
 				if (loginResult) {
-					guiViewer.ViewViewerHome.displayRole2Home(theStage, user);
+					guiViewer.ViewViewerHome.displayViewerHome(theStage, user);
 				}
 				// Other roles
 			} else {
