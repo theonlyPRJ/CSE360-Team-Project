@@ -149,12 +149,6 @@ public class ContributorTestingAutomation {
         performTestCase27_VerifyTP3ModerationEndorsementAndVerification();
         performTestCase28_RejectTP3HooksOnNonExistentId();
 
-        // TP3-EPIC5: Field-Level & Full-Lesson Locking + Delete Prevention
-        performTestCase29_FullLessonLockBlocksUpdateAndDelete();
-        performTestCase30_FieldLockAllowsUnlockedEditsButBlocksDelete();
-        performTestCase31_UnlockRestoresEditAndDelete();
-        performTestCase32_RejectInvalidFieldLockAndMissingId();
-
         System.out.println("____________________________________________________________________________");
         System.out.println("Number of tests passed: " + numPassed);
         System.out.println("Number of tests failed: " + numFailed);
@@ -1264,119 +1258,6 @@ public class ContributorTestingAutomation {
                 "Reject TP3 moderation, endorsement, and verification hooks on non-existent ID #9999",
                 "flagMissing == false, endMissing == false, verMissing == false",
                 "flagMissing=" + flagMissing + ", endMissing=" + endMissing + ", verMissing=" + verMissing,
-                passed
-        );
-    }
-
-    // =========================================================================
-    // TP3 EPIC 5: LOCKING LESSONS AND SPECIFIC FIELDS (US-S5.1, US-S5.2)
-    // =========================================================================
-
-    /*****
-     * <p> Method: performTestCase29_FullLessonLockBlocksUpdateAndDelete() [NEGATIVE GUARD TEST] </p>
-     * 
-     * <p> <b>Requirements Tested:</b> TP3 Epic 5 (US-S5.1, US-S5.2: Full-lesson lock blocks
-     * core updates, experience updates, and record deletion). </p>
-     * 
-     * <p> <b>How the Code Implements Satisfaction of the Requirements:</b> Calls
-     * {@link LessonLearnedList#setFullLessonLock(int, boolean, String, String)} on Lesson #201,
-     * then verifies {@link LessonLearnedList#updateLesson(int, String, String, String)},
-     * {@link LessonLearnedList#updateExperienceInfo(int, String, int, String)}, and
-     * {@link LessonLearnedList#deleteLesson(int)} all return {@code false}. </p>
-     * 
-     * <p> <b>How to Interpret the Output to Know if the Test Passed:</b> Passes when all three
-     * mutation calls return {@code false} and Lesson #201 remains in the collection. </p>
-     */
-    public static void performTestCase29_FullLessonLockBlocksUpdateAndDelete() {
-        LessonLearnedList list = buildSampleLessonList();
-        boolean locked = list.setFullLessonLock(201, true, "Finalized for grading", "CuratorGauri");
-        boolean upd = list.updateLesson(201, "Attempted Title", "Attempted valid description body.", "Database");
-        boolean exp = list.updateExperienceInfo(201, "Extra effort", 30, "1 dev");
-        boolean del = list.deleteLesson(201);
-
-        boolean passed = locked && !upd && !exp && !del && list.findById(201).isPresent();
-        recordResult(
-                "TC-29",
-                "TP3-EPIC5",
-                "NEGATIVE",
-                "Full-lesson lock blocks updateLesson, updateExperienceInfo, and deleteLesson",
-                "locked=true, upd=false, exp=false, del=false",
-                "locked=" + locked + ", upd=" + upd + ", exp=" + exp + ", del=" + del,
-                passed
-        );
-    }
-
-    /*****
-     * <p> Method: performTestCase30_FieldLockAllowsUnlockedEditsButBlocksDelete() [POSITIVE/NEGATIVE TEST] </p>
-     * 
-     * <p> <b>Requirements Tested:</b> TP3 Epic 5 (US-S5.1, US-S5.2: Field-level lock allows
-     * edits to unlocked fields while blocking locked-field edits and deletion). </p>
-     */
-    public static void performTestCase30_FieldLockAllowsUnlockedEditsButBlocksDelete() {
-        LessonLearnedList list = buildSampleLessonList();
-        boolean locked = list.setFieldLock(201, "description", true, "Verified body", "CuratorGauri");
-        LessonLearned target = list.findById(201).get();
-
-        boolean blockedDescEdit = list.updateLesson(201, target.getTitle(), "Changed locked description text.", target.getCategory());
-        boolean allowedTitleEdit = list.updateLesson(201, "H2 Lock Fix Refined", target.getDescription(), target.getCategory());
-        boolean blockedDelete = list.deleteLesson(201);
-
-        boolean passed = locked && !blockedDescEdit && allowedTitleEdit && !blockedDelete;
-        recordResult(
-                "TC-30",
-                "TP3-EPIC5",
-                "POSITIVE",
-                "Field lock on description blocks description edit and delete, allows unlocked title edit",
-                "blockedDescEdit=false, allowedTitleEdit=true, blockedDelete=false",
-                "blockedDescEdit=" + blockedDescEdit + ", allowedTitleEdit=" + allowedTitleEdit + ", blockedDelete=" + blockedDelete,
-                passed
-        );
-    }
-
-    /*****
-     * <p> Method: performTestCase31_UnlockRestoresEditAndDelete() [POSITIVE TEST] </p>
-     * 
-     * <p> <b>Requirements Tested:</b> TP3 Epic 5 (US-S5.1, US-S5.2: Unlocking restores edit
-     * and delete permissions and clears lock reason). </p>
-     */
-    public static void performTestCase31_UnlockRestoresEditAndDelete() {
-        LessonLearnedList list = buildSampleLessonList();
-        list.setFullLessonLock(201, true, "Hold", "CuratorGauri");
-        boolean unlocked = list.setFullLessonLock(201, false, "", "CuratorGauri");
-        boolean canDel = list.canDeleteLesson(201);
-        boolean deleted = list.deleteLesson(201);
-
-        boolean passed = unlocked && canDel && deleted && list.findById(201).isEmpty();
-        recordResult(
-                "TC-31",
-                "TP3-EPIC5",
-                "POSITIVE",
-                "Unlocking full lesson restores canDeleteLesson() and allows deleteLesson()",
-                "unlocked=true, canDel=true, deleted=true",
-                "unlocked=" + unlocked + ", canDel=" + canDel + ", deleted=" + deleted,
-                passed
-        );
-    }
-
-    /*****
-     * <p> Method: performTestCase32_RejectInvalidFieldLockAndMissingId() [NEGATIVE TEST] </p>
-     * 
-     * <p> <b>Requirements Tested:</b> TP3 Epic 5 (Defensive rejection of unknown field names
-     * and non-existent IDs in lock methods). </p>
-     */
-    public static void performTestCase32_RejectInvalidFieldLockAndMissingId() {
-        LessonLearnedList list = buildSampleLessonList();
-        boolean badField = list.setFieldLock(201, "invalidCol", true, "Note", "CuratorGauri");
-        boolean missingId = list.setFullLessonLock(9999, true, "Note", "CuratorGauri");
-
-        boolean passed = !badField && !missingId;
-        recordResult(
-                "TC-32",
-                "TP3-EPIC5",
-                "NEGATIVE",
-                "Reject unknown field name and non-existent ID #9999 in lock methods",
-                "badField=false, missingId=false",
-                "badField=" + badField + ", missingId=" + missingId,
                 passed
         );
     }

@@ -6,19 +6,15 @@ import entityClasses.User;
 /*******
  * <p> Title: ContributorValidator Class. </p>
  * 
- * <p> Description: Provides static input validation, role ownership verification, and
- * Epic 5 lock-enforcement methods for Contributor Lesson Learned operations in Phase Two
- * and Phase Three. Evaluates syntactic boundaries for title, description, category, author,
- * and search query inputs, and enforces ownership and curator lock guards before update or
- * delete operations execute. </p>
- * 
- * <p> Tested By: {@code testing.Epic5LockingJUnitTest},
- * {@code testing.ContributorTestingAutomation}, and Manual Tests MT-01 through MT-04. </p>
+ * <p> Description: Provides static input validation and role ownership verification methods
+ * for Contributor Lesson Learned operations in Phase Two (TP2). Evaluates syntactic boundaries
+ * for title, description, category, author, and search query inputs, and enforces ownership
+ * authorization before update or delete operations are executed. </p>
  * 
  * <p> Copyright: Lynn Robert Carter © 2026 </p>
  * 
  * @author Sanidhya Tiwari
- * @version 3.00 2026-11-29 Added Epic 5 field-level and full-lesson lock guards.
+ * @version 2.00 2026-10-23 TP2 Contributor input validation and authorization utility.
  */
 public class ContributorValidator {
 
@@ -48,13 +44,16 @@ public class ContributorValidator {
      * @return empty string if valid, or a descriptive error message if invalid
      */
     public static String validateTitle(String title) {
+        // Check for null or whitespace-only input first so the user gets specific blank-field guidance
         if (title == null || title.trim().isEmpty()) {
             return "Error: Title cannot be blank. Please provide a concise summary title (4 to 64 characters).";
         }
         int length = title.trim().length();
+        // Enforce the lower boundary of 4 characters to prevent ambiguous titles
         if (length < 4) {
             return "Error: Title is too short (" + length + " chars). Title must be between 4 and 64 characters.";
         }
+        // Enforce the upper boundary of 64 characters to fit UI table columns and database limits
         if (length > 64) {
             return "Error: Title is too long (" + length + " chars). Title must be between 4 and 64 characters.";
         }
@@ -71,13 +70,16 @@ public class ContributorValidator {
      * @return empty string if valid, or a descriptive error message if invalid
      */
     public static String validateDescription(String description) {
+        // Reject null or empty descriptions before attempting collection or database persistence
         if (description == null || description.trim().isEmpty()) {
             return "Error: Description cannot be empty. Please explain the technical issue and resolution (10 to 1000 characters).";
         }
         int length = description.trim().length();
+        // Require at least 10 characters so entries contain meaningful troubleshooting context
         if (length < 10) {
             return "Error: Description is too short (" + length + " chars). Description must be between 10 and 1000 characters.";
         }
+        // Cap description length at 1000 characters to prevent buffer overflow and UI layout distortion
         if (length > 1000) {
             return "Error: Description is too long (" + length + " chars). Description must be between 10 and 1000 characters.";
         }
@@ -94,6 +96,7 @@ public class ContributorValidator {
      * @return empty string if valid, or a descriptive error message if invalid
      */
     public static String validateCategory(String category) {
+        // Reject null, empty, or unselected dropdown placeholder values
         if (category == null || category.trim().isEmpty() || "Select Category".equalsIgnoreCase(category.trim())) {
             return "Error: Category is required. Please select an approved technical category.";
         }
@@ -203,100 +206,11 @@ public class ContributorValidator {
         if (actingUser.getAdminRole()) {
             return "";
         }
+        // Contributors may only update or delete lessons whose author matches their username
         if (lesson.getAuthor() != null && lesson.getAuthor().equalsIgnoreCase(actingUser.getUserName().trim())) {
             return "";
         }
         return "Unauthorized: User '" + actingUser.getUserName()
                 + "' cannot modify or delete a lesson authored by '" + lesson.getAuthor() + "'.";
-    }
-
-    /*****
-     * <p> Method: verifyUpdateAllowed(LessonLearned lesson, String newTitle, String newDescription, String newCategory) </p>
-     * 
-     * <p> Description: Verifies whether a lesson update is allowed under Epic 5 full-lesson and
-     * field-level lock rules (US-S5.1, US-S5.2). Unlocked fields may still be updated when other
-     * fields on the same lesson are locked, provided the locked fields are unchanged. </p>
-     * 
-     * @param lesson existing LessonLearned record before update
-     * @param newTitle proposed new title
-     * @param newDescription proposed new description
-     * @param newCategory proposed new category
-     * @return empty string if update is allowed, or a descriptive lock rejection message
-     */
-    public static String verifyUpdateAllowed(LessonLearned lesson, String newTitle, String newDescription, String newCategory) {
-        if (lesson == null) {
-            return "Error: Target lesson record does not exist.";
-        }
-        String reasonSuffix = (lesson.getLockReason() != null && !lesson.getLockReason().isEmpty())
-                ? " Reason: " + lesson.getLockReason()
-                : "";
-
-        // Check full-lesson lock before field-level checks so contributors get an immediate full-lock message
-        if (lesson.isLocked()) {
-            return "Locked: This entire lesson is locked by a curator and cannot be modified." + reasonSuffix;
-        }
-
-        String trimmedTitle = (newTitle != null) ? newTitle.trim() : "";
-        String trimmedDesc = (newDescription != null) ? newDescription.trim() : "";
-        String trimmedCat = (newCategory != null) ? newCategory.trim() : "";
-
-        if (lesson.isTitleLocked() && !trimmedTitle.equals(lesson.getTitle())) {
-            return "Locked: The Title field is locked by a curator and cannot be altered." + reasonSuffix;
-        }
-        if (lesson.isDescriptionLocked() && !trimmedDesc.equals(lesson.getDescription())) {
-            return "Locked: The Description field is locked by a curator and cannot be altered." + reasonSuffix;
-        }
-        if (lesson.isCategoryLocked() && !trimmedCat.equals(lesson.getCategory())) {
-            return "Locked: The Category field is locked by a curator and cannot be altered." + reasonSuffix;
-        }
-        return "";
-    }
-
-    /*****
-     * <p> Method: verifyExperienceUpdateAllowed(LessonLearned lesson) </p>
-     * 
-     * <p> Description: Verifies whether experience and effort fields may be updated on the target
-     * lesson under Epic 5 lock rules (US-S5.1, US-S5.2). </p>
-     * 
-     * @param lesson target LessonLearned record
-     * @return empty string if allowed, or a descriptive lock rejection message
-     */
-    public static String verifyExperienceUpdateAllowed(LessonLearned lesson) {
-        if (lesson == null) {
-            return "Error: Target lesson record does not exist.";
-        }
-        String reasonSuffix = (lesson.getLockReason() != null && !lesson.getLockReason().isEmpty())
-                ? " Reason: " + lesson.getLockReason()
-                : "";
-        if (lesson.isLocked() || lesson.isExperienceLocked()) {
-            return "Locked: Experience and effort fields are locked by a curator and cannot be modified." + reasonSuffix;
-        }
-        return "";
-    }
-
-    /*****
-     * <p> Method: verifyDeleteAllowed(LessonLearned lesson, User actingUser) </p>
-     * 
-     * <p> Description: Verifies whether the acting user may delete the target lesson, enforcing
-     * both ownership authorization and Epic 5 delete prevention (US-S5.2: a lesson cannot be
-     * deleted if the lesson or any individual field is locked). </p>
-     * 
-     * @param lesson target LessonLearned record
-     * @param actingUser currently authenticated User attempting deletion
-     * @return empty string if deletion is allowed, or a descriptive rejection message
-     */
-    public static String verifyDeleteAllowed(LessonLearned lesson, User actingUser) {
-        String permError = verifyModifyPermission(lesson, actingUser);
-        if (!permError.isEmpty()) {
-            return permError;
-        }
-        // Enforce US-S5.2 even if an individual field rather than the whole lesson is locked
-        if (lesson.hasAnyLockedField()) {
-            String reasonSuffix = (lesson.getLockReason() != null && !lesson.getLockReason().isEmpty())
-                    ? " Reason: " + lesson.getLockReason()
-                    : "";
-            return "Locked: This lesson or one or more of its fields is locked and cannot be deleted." + reasonSuffix;
-        }
-        return "";
     }
 }

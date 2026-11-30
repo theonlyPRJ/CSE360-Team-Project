@@ -11,24 +11,21 @@ import java.util.Optional;
  * <p> Description: Entity collection manager that encapsulates all persistent lessons
  * learned in the system as well as arbitrary search/filter subsets. Implements full
  * in-memory CRUD (Create, Read, Update, Delete) capabilities, defensive input validation,
- * Epic 5 field-level and full-lesson locking enforcement with delete prevention (US-S5.1,
- * US-S5.2), and forward-compatible hooks for TP3 moderation, staff verification, and
- * community endorsements. </p>
+ * and forward-compatible hooks for TP3 Administrative moderation, staff verification,
+ * and community endorsements. </p>
  * 
  * <p> Architectural Pattern: Part of the Entity / Model layer in Foundations MVC architecture.
  * Decouples collection manipulation from JavaFX UI views and JDBC database operations. </p>
- * 
- * <p> Tested By: {@code testing.Epic5LockingJUnitTest},
- * {@code testing.ContributorTestingAutomation}, and Manual Tests MT-01 through MT-04. </p>
  * 
  * <p> Copyright: Lynn Robert Carter © 2025 </p>
  * 
  * @author Pranjal Singh
  * @author Sanidhya Tiwari
- * @author Gauri Taneja
+ * @author Gauri
  * @author Junbo You
  * 
- * @version 3.00    2026-11-29 Enforced Epic 5 field-level/full-lesson locks and delete prevention.
+ * @version 2.00    2026-10-22 Comprehensive TP2 Task 3 implementation satisfying
+ *                  Contributor User Stories and TP3 Epic forward compatibility.
  */
 public class LessonLearnedList {
 
@@ -60,6 +57,7 @@ public class LessonLearnedList {
      * Default constructor initializing an empty lesson collection manager.
      */
     public LessonLearnedList() {
+        // Line requirement trace: Default constructor enables framework instantiation
     }
 
     /**
@@ -81,17 +79,20 @@ public class LessonLearnedList {
      * 
      * @param lesson the LessonLearned entity to add to the master collection
      * @return true if the lesson was successfully added, false if null or duplicate ID
+     * @throws IllegalArgumentException if the lesson violates basic boundary limits
      */
     public boolean addLesson(LessonLearned lesson) {
+        // Line requirement trace: US-HW2-01 defensive null check
         if (lesson == null) {
             return false;
         }
 
-        // Prevent duplicate primary keys in the master collection before acquiring write lock
+        // Defensive check: Prevent duplicate primary keys in the master collection
         if (lesson.getId() > 0 && findById(lesson.getId()).isPresent()) {
             return false;
         }
 
+        // Rationale: Synchronization ensures thread-safe insertion during background updates
         synchronized (this.allLessons) {
             return this.allLessons.add(lesson);
         }
@@ -152,8 +153,8 @@ public class LessonLearnedList {
      */
     public List<LessonLearned> searchByKeyword(String keyword) {
         List<LessonLearned> matches = new ArrayList<>();
-
-        // Blank keyword returns full list per Foundations search convention
+        
+        // Rationale: Blank keyword returns full list per Foundations search convention
         if (keyword == null || keyword.trim().isEmpty()) {
             setCurrentSubset(this.allLessons);
             return getCurrentSubset();
@@ -254,22 +255,21 @@ public class LessonLearnedList {
     }
 
     // =========================================================================
-    // 3. UPDATE OPERATIONS (CRUD: Update - Rubric 3.2, US-HW2-03, US-S5.1, US-S5.2)
+    // 3. UPDATE OPERATIONS (CRUD: Update - Rubric 3.2, US-HW2-03)
     // =========================================================================
 
     /**
      * Updates the core mutable fields of an existing lesson learned by primary key ID.
-     * Enforces Epic 5 full-lesson and field-level locks so locked attributes cannot be
-     * altered after curator finalization.
-     * <p> Requirement Trace: US-HW2-03 (Acceptance Criteria a, b, d), US-S5.1, US-S5.2. </p>
+     * <p> Requirement Trace: US-HW2-03 (Acceptance Criteria a, b, d). </p>
      * 
      * @param id primary key ID of the lesson to modify
      * @param newTitle updated title string (enforces 4-64 chars)
      * @param newDescription updated description string (enforces 10-1000 chars)
      * @param newCategory updated category string (non-blank)
-     * @return true if record exists, passes lock and validation checks, and is updated; false otherwise
+     * @return true if record exists, passes validation, and is updated; false otherwise
      */
     public boolean updateLesson(int id, String newTitle, String newDescription, String newCategory) {
+        // Line requirement trace: US-HW2-03 (a) Syntactic boundary guardrails
         if (newTitle == null || newTitle.trim().length() < 4 || newTitle.trim().length() > 64) {
             return false;
         }
@@ -282,93 +282,39 @@ public class LessonLearnedList {
 
         Optional<LessonLearned> targetOpt = findById(id);
         if (targetOpt.isEmpty()) {
+            // Line requirement trace: US-HW2-03 (c) Non-existent ID rejection
             return false;
         }
 
         LessonLearned target = targetOpt.get();
-        String trimmedTitle = newTitle.trim();
-        String trimmedDesc = newDescription.trim();
-        String trimmedCat = newCategory.trim();
+        target.setTitle(newTitle.trim());
+        target.setDescription(newDescription.trim());
+        target.setCategory(newCategory.trim());
 
-        // Reject any modification if the full lesson is locked
-        if (target.isLocked()) {
-            return false;
-        }
-
-        // Allow updates to unlocked fields on the same record while blocking changes to locked fields
-        if (target.isTitleLocked() && !trimmedTitle.equals(target.getTitle())) {
-            return false;
-        }
-        if (target.isDescriptionLocked() && !trimmedDesc.equals(target.getDescription())) {
-            return false;
-        }
-        if (target.isCategoryLocked() && !trimmedCat.equals(target.getCategory())) {
-            return false;
-        }
-
-        target.setTitle(trimmedTitle);
-        target.setDescription(trimmedDesc);
-        target.setCategory(trimmedCat);
-
-        refreshSubsetElement(target);
-        return true;
-    }
-
-    /**
-     * Updates the experience and effort attributes of an existing lesson if not locked.
-     * <p> Requirement Trace: Contributor Experience Story, US-S5.1, US-S5.2. </p>
-     * 
-     * @param id primary key ID of the lesson
-     * @param experienceDetails updated experience narrative
-     * @param timeSpentMinutes updated time spent in minutes (must be >= 0)
-     * @param teamEffort updated team effort summary
-     * @return true if updated, false if record not found, negative time, or experience/lesson locked
-     */
-    public boolean updateExperienceInfo(int id, String experienceDetails, int timeSpentMinutes, String teamEffort) {
-        if (timeSpentMinutes < 0) {
-            return false;
-        }
-        Optional<LessonLearned> targetOpt = findById(id);
-        if (targetOpt.isEmpty()) {
-            return false;
-        }
-
-        LessonLearned target = targetOpt.get();
-        if (target.isLocked() || target.isExperienceLocked()) {
-            return false;
-        }
-
-        target.setExperienceDetails(experienceDetails);
-        target.setTimeSpentMinutes(timeSpentMinutes);
-        target.setTeamEffort(teamEffort);
+        // Synchronize in-memory subset reflection if currently present
         refreshSubsetElement(target);
         return true;
     }
 
     // =========================================================================
-    // 4. DELETE OPERATIONS (CRUD: Delete - Rubric 3.2, US-HW2-04, US-S5.2)
+    // 4. DELETE OPERATIONS (CRUD: Delete - Rubric 3.2, US-HW2-04)
     // =========================================================================
 
     /**
      * Permanently expels a lesson learned entry by its primary key ID from both
-     * the master collection and any active subset, provided no lock is active.
-     * <p> Requirement Trace: US-HW2-04 (Acceptance Criteria a, b), US-S5.2. </p>
+     * the master collection and any active subset.
+     * <p> Requirement Trace: US-HW2-04 (Acceptance Criteria a and b). </p>
      * 
      * @param id primary key ID of the record to remove
-     * @return true if the record was located, unlocked, and purged; false if ID not found or locked
+     * @return true if the record was located and purged, false if ID not found
      */
     public boolean deleteLesson(int id) {
+        // Line requirement trace: US-HW2-04 (c) Negative ID safeguard
         if (id <= 0) {
             return false;
         }
 
         synchronized (this.allLessons) {
-            Optional<LessonLearned> targetOpt = findById(id);
-            // Enforce US-S5.2: block deletion whenever the entire lesson or any individual field is locked
-            if (targetOpt.isEmpty() || !targetOpt.get().canDelete()) {
-                return false;
-            }
-
             boolean removedFromAll = this.allLessons.removeIf(l -> l.getId() == id);
             if (removedFromAll) {
                 synchronized (this.currentSubset) {
@@ -381,67 +327,7 @@ public class LessonLearnedList {
     }
 
     // =========================================================================
-    // 5. CURATOR LOCKING OPERATIONS (TP3 Epic 5: US-S5.1, US-S5.2)
-    // =========================================================================
-
-    /**
-     * Applies or clears a full-lesson lock on the specified lesson record.
-     * <p> Requirement Trace: US-S5.1 (Full-lesson locking with optional lock reason). </p>
-     * 
-     * @param id record primary key ID
-     * @param locked true to lock the full lesson, false to unlock
-     * @param reason optional lock reason attached by the curator
-     * @param curatorName username of the curator applying the lock
-     * @return true if record exists and lock state was updated, false otherwise
-     */
-    public boolean setFullLessonLock(int id, boolean locked, String reason, String curatorName) {
-        Optional<LessonLearned> targetOpt = findById(id);
-        if (targetOpt.isEmpty()) {
-            return false;
-        }
-        LessonLearned target = targetOpt.get();
-        target.applyFullLock(locked, reason, curatorName);
-        refreshSubsetElement(target);
-        return true;
-    }
-
-    /**
-     * Applies or clears a field-level lock on a specific attribute of a lesson record.
-     * <p> Requirement Trace: US-S5.1 (Field-level locking with optional lock reason). </p>
-     * 
-     * @param id record primary key ID
-     * @param fieldName logical field name ("title", "description", "category", "experience")
-     * @param locked true to lock the field, false to unlock
-     * @param reason optional lock reason attached by the curator
-     * @param curatorName username of the curator applying the lock
-     * @return true if record exists and fieldName is valid, false otherwise
-     */
-    public boolean setFieldLock(int id, String fieldName, boolean locked, String reason, String curatorName) {
-        Optional<LessonLearned> targetOpt = findById(id);
-        if (targetOpt.isEmpty()) {
-            return false;
-        }
-        LessonLearned target = targetOpt.get();
-        boolean applied = target.applyFieldLock(fieldName, locked, reason, curatorName);
-        if (applied) {
-            refreshSubsetElement(target);
-        }
-        return applied;
-    }
-
-    /**
-     * Checks whether a lesson record is eligible for deletion by a contributor.
-     * 
-     * @param id record primary key ID
-     * @return true if the record exists and has no active locks, false otherwise
-     */
-    public boolean canDeleteLesson(int id) {
-        Optional<LessonLearned> targetOpt = findById(id);
-        return targetOpt.isPresent() && targetOpt.get().canDelete();
-    }
-
-    // =========================================================================
-    // 6. TP3 EPICS FORWARD-COMPATIBLE HOOKS (Rubric 3.3)
+    // 5. TP3 EPICS FORWARD-COMPATIBLE HOOKS (Rubric 3.3)
     // =========================================================================
 
     /**
@@ -520,4 +406,4 @@ public class LessonLearnedList {
             }
         }
     }
-}
+}	
