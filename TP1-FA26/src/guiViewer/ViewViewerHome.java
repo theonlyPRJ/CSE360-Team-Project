@@ -1,238 +1,432 @@
 package guiViewer;
 
+import java.sql.Connection;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+
+import database.Database;
+import entityClasses.LessonLearned;
+import entityClasses.User;
+import javafx.beans.property.SimpleIntegerProperty;
+import javafx.beans.property.SimpleStringProperty;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
-import javafx.scene.layout.Pane;
-import javafx.scene.shape.Line;
-import javafx.scene.text.Font;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
-import database.Database;
-//import database.Database;
-import entityClasses.User;
-
 
 /*******
- * <p> Title: ViewRole2Home Class. </p>
- * 
- * <p> Description: The Java/FX-based Role2 Home Page.  The page is a stub for some role needed for
- * the application.  The widgets on this page are likely the minimum number and kind for other role
- * pages that may be needed.</p>
- * 
- * <p> Copyright: Lynn Robert Carter © 2025 </p>
- * 
- * @author Lynn Robert Carter
- * 
- * @version 1.00		2025-04-20 Initial version
- *  
+ * <p> Title: ViewViewerHome Class. </p>
+ *
+ * <p> Description: JavaFX Graphical User Interface for the Phase 3 Lessons-Learned Viewer role.
+ * Implements all three Viewer Phase 3 User Stories plus Epic 1 Enhanced Search (US-S1.3):
+ * 1) View a list of all lessons learned.
+ * 2) Perform keyword search (matching title, description, category, and curator-approved tags)
+ *    to receive a list of matches.
+ * 3) Explore any specific lesson learned in full read-only detail from either the full list
+ *    or a filtered search result list. </p>
+ *
+ * <p> Architectural Pattern: Singleton View Layer in Foundations MVC. Delegates all data
+ * loading, searching, and navigation actions to {@link ControllerViewerHome}. </p>
+ *
+ * <p> Validation and Test Traceability (Rubric 5.3.4): Search and exploration logic validated
+ * by {@code testing.ViewerPhase3JUnitTest}; live interactive UI exploration validated by
+ * Manual Test MT-05 in {@code Manual Tests.pdf}. </p>
+ *
+ * <p> Copyright: Lynn Robert Carter © 2026 </p>
+ *
+ * @author Pranjal Singh
+ * @version 2.00    2026-11-30 TP3 Viewer Phase 3 Complete GUI
  */
-
 public class ViewViewerHome {
-	
-	/*-*******************************************************************************************
 
-	Attributes
-	
-	 */
-	
-	// These are the application values required by the user interface
-	
-	private static double width = applicationMain.FoundationsMain.WINDOW_WIDTH;
-	private static double height = applicationMain.FoundationsMain.WINDOW_HEIGHT;
+    private static final DateTimeFormatter DATE_FMT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
 
+    /** Singleton cached instance per Foundations MVC convention. */
+    private static ViewViewerHome theView = null;
 
-	// These are the widget attributes for the GUI. There are 3 areas for this GUI.
-	
-	// GUI Area 1: It informs the user about the purpose of this page, whose account is being used,
-	// and a button to allow this user to update the account settings
-	protected static Label label_PageTitle = new Label();
-	protected static Label label_UserDetails = new Label();
-	protected static Button button_UpdateThisUser = new Button("Account Update");
-		
-	// This is a separator and it is used to partition the GUI for various tasks
-	protected static Line line_Separator1 = new Line(20, 95, width-20, 95);
+    private Stage theStage;
+    private User theUser;
+    private Database theDatabase;
+    private final ModelViewerHome model = new ModelViewerHome();
+    private final ObservableList<LessonLearned> tableItems = FXCollections.observableArrayList();
 
-	// GUI ARea 2: This is a stub, so there are no widgets here.  For an actual role page, this are
-	// would contain the widgets needed for the user to play the assigned role.
-	
-	
-	
-	// This is a separator and it is used to partition the GUI for various tasks
-	protected static Line line_Separator4 = new Line(20, 525, width-20,525);
-	
-	// GUI Area 3: This is last of the GUI areas.  It is used for quitting the application and for
-	// logging out.
-	protected static Button button_Logout = new Button("Logout");
-	protected static Button button_Quit = new Button("Quit");
+    // Top Search Controls
+    private final TextField textKeyword = new TextField();
+    private final ComboBox<String> comboCategory = new ComboBox<>();
+    private final TableView<LessonLearned> tableLessons = new TableView<>();
+    private final Label labelStatus = new Label();
 
-	// This is the end of the GUI objects for the page.
-	
-	// These attributes are used to configure the page and populate it with this user's information
-	private static ViewViewerHome theView;		// Used to determine if instantiation of the class
-												// is needed
+    // Right Read-Only Lesson Explorer Panel
+    private final Label labelDetailTitle = new Label("Select a lesson from the list to explore its details.");
+    private final Label labelDetailMeta = new Label("");
+    private final Label labelDetailBadges = new Label("");
+    private final Label labelDetailTags = new Label("");
+    private final TextArea areaDetailDescription = new TextArea();
+    private final TextArea areaDetailExperience = new TextArea();
 
-	// Reference for the in-memory database so this package has access
-	private static Database theDatabase = applicationMain.FoundationsMain.database;
+    /**
+     * Private constructor enforcing singleton pattern.
+     */
+    private ViewViewerHome() {
+    }
 
-	protected static Stage theStage;			// The Stage that JavaFX has established for us	
-	protected static Pane theRootPane;			// The Pane that holds all the GUI widgets
-	protected static User theUser;				// The current logged in User
-	
-	private static Scene theViewerHomeScene;		// The shared Scene each invocation populates
-	protected static final int theRole = 3;		// Admin: 1; Role1: 2; Role2: 3
+    /**
+     * Standard Foundations navigation entry point called by {@code GUISingleRoleDispatch} and
+     * {@code ControllerMultipleRoleDispatch} when a Viewer logs in.
+     *
+     * @param ps active primary JavaFX stage
+     * @param user authenticated Viewer user
+     */
+    public static void displayViewerHome(Stage ps, User user) {
+        if (theView == null) {
+            theView = new ViewViewerHome();
+        }
+        theView.theStage = ps;
+        theView.theUser = user;
+        try {
+            theView.theDatabase = applicationMain.FoundationsMain.database;
+        } catch (Exception ex) {
+            System.err.println("Notice: FoundationsMain.database unavailable: " + ex.getMessage());
+            theView.theDatabase = null;
+        }
 
-	/*-*******************************************************************************************
+        List<LessonLearned> loaded = ControllerViewerHome.performLoadAllLessons(theView.theDatabase, theView.model);
+        theView.buildAndShowScene(ps, loaded);
+    }
 
-	Constructors
-	
-	 */
+    /**
+     * Standalone entry point allowing isolated testing and grading verification with pre-seeded
+     * lessons and an in-memory H2 connection for curator-approved tags (US-S1.3).
+     *
+     * @param ps target JavaFX stage
+     * @param user sample Viewer user
+     * @param connection optional JDBC connection containing {@code lessonSearchTags}
+     * @param seedLessons initial list of lessons to display
+     */
+    public static void displayStandaloneWindow(Stage ps, User user, Connection connection,
+                                               List<LessonLearned> seedLessons) {
+        if (theView == null) {
+            theView = new ViewViewerHome();
+        }
+        theView.theStage = ps;
+        theView.theUser = user;
+        theView.theDatabase = null;
+        theView.model.setAllLessons(seedLessons);
+        ControllerViewerHome.performLoadApprovedTags(connection, theView.model);
+        theView.buildAndShowScene(ps, theView.model.getAllLessons());
+    }
 
-	/**********
-	 * <p> Method: displayRole2Home(Stage ps, User user) </p>
-	 * 
-	 * <p> Description: This method is the single entry point from outside this package to cause
-	 * the Role2 Home page to be displayed.
-	 * 
-	 * It first sets up every shared attributes so we don't have to pass parameters.
-	 * 
-	 * It then checks to see if the page has been setup.  If not, it instantiates the class, 
-	 * initializes all the static aspects of the GIUI widgets (e.g., location on the page, font,
-	 * size, and any methods to be performed).
-	 * 
-	 * After the instantiation, the code then populates the elements that change based on the user
-	 * and the system's current state.  It then sets the Scene onto the stage, and makes it visible
-	 * to the user.
-	 * 
-	 * @param ps specifies the JavaFX Stage to be used for this GUI and it's methods
-	 * 
-	 * @param user specifies the User for this GUI and it's methods
-	 * 
-	 */
-	// Entry point for displaying the Viewer Home page
-	public static void displayViewerHome(Stage ps, User user) {
-		
-		// Establish the references to the GUI and the current user
-		theStage = ps;
-		theUser = user;
-		
-		// If not yet established, populate the static aspects of the GUI
-		if (theView == null) theView = new ViewViewerHome();		// Instantiate singleton if needed
-		
-		// Populate the dynamic aspects of the GUI with the data from the user and the current
-		// state of the system.
-		theDatabase.getUserAccountDetails(user.getUserName());
-		applicationMain.FoundationsMain.activeHomePage = theRole;
-		
-		label_UserDetails.setText("User: " + theUser.getUserName());// Set the username
+    /**
+     * Builds the full Viewer split-pane layout and renders it on the target Stage.
+     *
+     * @param stage target JavaFX stage
+     * @param initialLessons lessons to populate in the TableView
+     */
+    private void buildAndShowScene(Stage stage, List<LessonLearned> initialLessons) {
+        BorderPane root = new BorderPane();
+        root.setStyle("-fx-background-color: #F8FAFC;");
 
-		// Set the title for the window, display the page, and wait for the Admin to do something
-		theStage.setTitle("CSE 360 Foundations: Viewer Home Page");
-		theStage.setScene(theViewerHomeScene);						// Set this page onto the stage
-		theStage.show();											// Display it to the user
-	}
+        root.setTop(buildHeaderBar(stage));
 
-	// Backward compatibility helper in case existing callers invoke displayRole2Home
-	public static void displayRole2Home(Stage ps, User user) {
-		displayViewerHome(ps, user);
-	}
-	
-	/**********
-	 * <p> Method: ViewRole2Home() </p>
-	 * 
-	 * <p> Description: This method initializes all the elements of the graphical user interface.
-	 * This method determines the location, size, font, color, and change and event handlers for
-	 * each GUI object. </p>
-	 * 
-	 * This is a singleton and is only performed once.  Subsequent uses fill in the changeable
-	 * fields using the displayRole2Home method.</p>
-	 * 
-	 */
-	private ViewViewerHome() {
-		
-		// Create the Pane for the list of widgets and the Scene for the window
-		theRootPane = new Pane();
-		theViewerHomeScene = new Scene(theRootPane, width, height);	// Create the scene
-		
-		// Set the title for the window
-		
-		// Populate the window with the title and other common widgets and set their static state
-		
-		// GUI Area 1
-		label_PageTitle.setText("Viewer Home Page");
-		setupLabelUI(label_PageTitle, "Arial", 28, width, Pos.CENTER, 0, 5);
+        HBox workspace = new HBox(14);
+        workspace.setPadding(new Insets(14));
+        VBox leftListPane = buildLeftSearchAndListPane();
+        VBox rightDetailPane = buildRightExplorerPane();
 
-		label_UserDetails.setText("User: " + theUser.getUserName());
-		setupLabelUI(label_UserDetails, "Arial", 20, width, Pos.BASELINE_LEFT, 20, 55);
-		
-		setupButtonUI(button_UpdateThisUser, "Dialog", 18, 170, Pos.CENTER, 610, 45);
-		button_UpdateThisUser.setOnAction((event) -> {ControllerViewerHome.performUpdate(); });
-		
-		// GUI Area 2
-		
-			// This is a stub, so this area is empty
-		
-		
-		// GUI Area 3
-        setupButtonUI(button_Logout, "Dialog", 18, 250, Pos.CENTER, 20, 540);
-        button_Logout.setOnAction((event) -> {ControllerViewerHome.performLogout(); });
-        
-        setupButtonUI(button_Quit, "Dialog", 18, 250, Pos.CENTER, 300, 540);
-        button_Quit.setOnAction((event) -> {ControllerViewerHome.performQuit(); });
+        HBox.setHgrow(leftListPane, Priority.ALWAYS);
+        HBox.setHgrow(rightDetailPane, Priority.ALWAYS);
+        workspace.getChildren().addAll(leftListPane, rightDetailPane);
+        root.setCenter(workspace);
 
-		// This is the end of the GUI initialization code
-		
-		// Place all of the widget items into the Root Pane's list of children
-        theRootPane.getChildren().addAll(
-			label_PageTitle, label_UserDetails, button_UpdateThisUser, line_Separator1,
-	        line_Separator4, button_Logout, button_Quit);
-	}
-	
-	
-	/*-********************************************************************************************
+        tableItems.setAll(initialLessons);
+        clearDetailExplorer();
+        setStatus("Showing all " + tableItems.size() + " lessons learned. Click any row to explore.", "#1D4ED8");
 
-	Helper methods to reduce code length
+        Scene scene = new Scene(root, 1180, 720);
+        stage.setTitle("Lessons Learned System — Viewer Home (Phase 3)");
+        stage.setScene(scene);
+        stage.show();
+    }
 
-	 */
-	
-	/**********
-	 * Private local method to initialize the standard fields for a label
-	 * 
-	 * @param l		The Label object to be initialized
-	 * @param ff	The font to be used
-	 * @param f		The size of the font to be used
-	 * @param w		The width of the Button
-	 * @param p		The alignment (e.g. left, centered, or right)
-	 * @param x		The location from the left edge (x axis)
-	 * @param y		The location from the top (y axis)
-	 */
-	private static void setupLabelUI(Label l, String ff, double f, double w, Pos p, double x, 
-			double y){
-		l.setFont(Font.font(ff, f));
-		l.setMinWidth(w);
-		l.setAlignment(p);
-		l.setLayoutX(x);
-		l.setLayoutY(y);		
-	}
-	
-	
-	/**********
-	 * Private local method to initialize the standard fields for a button
-	 * 
-	 * @param b		The Button object to be initialized
-	 * @param ff	The font to be used
-	 * @param f		The size of the font to be used
-	 * @param w		The width of the Button
-	 * @param p		The alignment (e.g. left, centered, or right)
-	 * @param x		The location from the left edge (x axis)
-	 * @param y		The location from the top (y axis)
-	 */
-	private static void setupButtonUI(Button b, String ff, double f, double w, Pos p, double x, 
-			double y){
-		b.setFont(Font.font(ff, f));
-		b.setMinWidth(w);
-		b.setAlignment(p);
-		b.setLayoutX(x);
-		b.setLayoutY(y);		
-	}
+    /**
+     * Builds the top banner displaying Viewer identity and standard Foundations Logout/Quit buttons.
+     *
+     * @param stage active stage for logout navigation
+     * @return configured header HBox
+     */
+    private HBox buildHeaderBar(Stage stage) {
+        HBox header = new HBox(14);
+        header.setPadding(new Insets(12, 20, 12, 20));
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.setStyle("-fx-background-color: #0F172A;");
+
+        Label lblTitle = new Label("Lessons Learned System | Viewer Explorer (Phase 3)");
+        lblTitle.setStyle("-fx-text-fill: #FFFFFF; -fx-font-size: 16px; -fx-font-weight: bold;");
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        String username = (theUser != null && theUser.getUserName() != null) ? theUser.getUserName() : "Viewer";
+        Label lblUser = new Label("Viewer: " + username);
+        lblUser.setStyle("-fx-text-fill: #CBD5E1; -fx-font-size: 13px;");
+
+        Button btnLogout = new Button("Log Out");
+        btnLogout.setStyle("-fx-background-color: #334155; -fx-text-fill: white; -fx-font-weight: bold;");
+        btnLogout.setOnAction(e -> {
+            try {
+                ControllerViewerHome.performLogout(stage);
+            } catch (Exception ex) {
+                setStatus("Logout unavailable in standalone preview mode.", "#D97706");
+            }
+        });
+
+        Button btnQuit = new Button("Quit");
+        btnQuit.setStyle("-fx-background-color: #DC2626; -fx-text-fill: white; -fx-font-weight: bold;");
+        btnQuit.setOnAction(e -> ControllerViewerHome.performQuit());
+
+        header.getChildren().addAll(lblTitle, spacer, lblUser, btnLogout, btnQuit);
+        return header;
+    }
+
+    /**
+     * Builds the left pane containing the keyword/category search bar and the lessons TableView
+     * (Viewer Stories 1 and 2 + US-S1.3).
+     *
+     * @return configured VBox
+     */
+    private VBox buildLeftSearchAndListPane() {
+        VBox pane = new VBox(10);
+        pane.setPrefWidth(620);
+        pane.setPadding(new Insets(12));
+        pane.setStyle("-fx-background-color: #FFFFFF; -fx-border-color: #CBD5E1; -fx-border-radius: 6;");
+
+        Label lblHeading = new Label("Browse & Search Lessons Learned");
+        lblHeading.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #0F172A;");
+
+        textKeyword.setPromptText("Search keyword (title, description, or curator tags)...");
+        HBox.setHgrow(textKeyword, Priority.ALWAYS);
+        textKeyword.setOnAction(e -> handleSearch());
+
+        comboCategory.setItems(FXCollections.observableArrayList(
+                "All", "Architecture", "Database", "GUI", "Security", "Testing", "General"));
+        comboCategory.setValue("All");
+
+        Button btnSearch = new Button("Search");
+        btnSearch.setStyle("-fx-background-color: #0284C7; -fx-text-fill: white; -fx-font-weight: bold;");
+        btnSearch.setOnAction(e -> handleSearch());
+
+        Button btnViewAll = new Button("View All");
+        btnViewAll.setStyle("-fx-background-color: #475569; -fx-text-fill: white;");
+        btnViewAll.setOnAction(e -> handleViewAll());
+
+        HBox searchBar = new HBox(8, textKeyword, comboCategory, btnSearch, btnViewAll);
+        searchBar.setAlignment(Pos.CENTER_LEFT);
+
+        // WHY: Use direct property lambdas instead of PropertyValueFactory to avoid Java 25
+        // modular reflection issues, and individual add() calls to avoid generic varargs warnings.
+        TableColumn<LessonLearned, Integer> colId = new TableColumn<>("ID");
+        colId.setPrefWidth(50);
+        colId.setCellValueFactory(d -> new SimpleIntegerProperty(d.getValue().getId()).asObject());
+
+        TableColumn<LessonLearned, String> colTitle = new TableColumn<>("Title");
+        colTitle.setPrefWidth(225);
+        colTitle.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().getTitle()));
+
+        TableColumn<LessonLearned, String> colCategory = new TableColumn<>("Category");
+        colCategory.setPrefWidth(100);
+        colCategory.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().getCategory()));
+
+        TableColumn<LessonLearned, String> colAuthor = new TableColumn<>("Author");
+        colAuthor.setPrefWidth(95);
+        colAuthor.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().getAuthor()));
+
+        TableColumn<LessonLearned, String> colStatus = new TableColumn<>("Verified");
+        colStatus.setPrefWidth(90);
+        colStatus.setCellValueFactory(d -> new SimpleStringProperty(
+                d.getValue().isVerified() ? "Verified" : "Standard"));
+
+        tableLessons.getColumns().clear();
+        tableLessons.getColumns().add(colId);
+        tableLessons.getColumns().add(colTitle);
+        tableLessons.getColumns().add(colCategory);
+        tableLessons.getColumns().add(colAuthor);
+        tableLessons.getColumns().add(colStatus);
+        tableLessons.setItems(tableItems);
+        VBox.setVgrow(tableLessons, Priority.ALWAYS);
+
+        // Viewer Story 3: Clicking any row from either the full list or search matches explores it
+        tableLessons.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal != null) {
+                ControllerViewerHome.performExploreLesson(model, newVal.getId())
+                        .ifPresent(this::renderLessonDetail);
+            }
+        });
+
+        labelStatus.setWrapText(true);
+        labelStatus.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #1D4ED8;");
+
+        pane.getChildren().addAll(lblHeading, searchBar, tableLessons, labelStatus);
+        return pane;
+    }
+
+    /**
+     * Builds the right read-only Lesson Explorer panel (Viewer Story 3).
+     *
+     * @return configured VBox
+     */
+    private VBox buildRightExplorerPane() {
+        VBox pane = new VBox(10);
+        pane.setPrefWidth(510);
+        pane.setPadding(new Insets(14));
+        pane.setStyle("-fx-background-color: #FFFFFF; -fx-border-color: #CBD5E1; -fx-border-radius: 6;");
+
+        Label lblHeading = new Label("Lesson Learned Explorer (Read-Only Detail View)");
+        lblHeading.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #0F172A;");
+
+        labelDetailTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #1E293B;");
+        labelDetailTitle.setWrapText(true);
+
+        labelDetailMeta.setStyle("-fx-font-size: 12px; -fx-text-fill: #475569;");
+        labelDetailMeta.setWrapText(true);
+
+        labelDetailBadges.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #0D9488;");
+        labelDetailBadges.setWrapText(true);
+
+        labelDetailTags.setStyle("-fx-font-size: 12px; -fx-text-fill: #2563EB;");
+        labelDetailTags.setWrapText(true);
+
+        areaDetailDescription.setEditable(false);
+        areaDetailDescription.setWrapText(true);
+        areaDetailDescription.setPrefRowCount(8);
+        areaDetailDescription.setStyle("-fx-control-inner-background: #F8FAFC;");
+        VBox.setVgrow(areaDetailDescription, Priority.ALWAYS);
+
+        areaDetailExperience.setEditable(false);
+        areaDetailExperience.setWrapText(true);
+        areaDetailExperience.setPrefRowCount(4);
+        areaDetailExperience.setStyle("-fx-control-inner-background: #F8FAFC;");
+
+        pane.getChildren().addAll(
+                lblHeading,
+                labelDetailTitle,
+                labelDetailMeta,
+                labelDetailBadges,
+                labelDetailTags,
+                new Label("Full Lesson Description:"),
+                areaDetailDescription,
+                new Label("Experience & Effort Context:"),
+                areaDetailExperience
+        );
+        return pane;
+    }
+
+    /**
+     * Handles keyword and category search button clicks (Viewer Story 2 and US-S1.3).
+     */
+    private void handleSearch() {
+        String keyword = textKeyword.getText();
+        String category = comboCategory.getValue();
+        List<LessonLearned> matches = ControllerViewerHome.performKeywordSearch(model, keyword, category);
+        tableItems.setAll(matches);
+        clearDetailExplorer();
+
+        if (matches.isEmpty()) {
+            setStatus("No matching lessons found for \"" + keyword.trim() + "\" in category " + category + ".", "#D97706");
+        } else {
+            setStatus("Found " + matches.size() + " matching lesson(s). Select any match to explore details.", "#16A34A");
+        }
+    }
+
+    /**
+     * Resets search filters and reloads the full list of lessons learned (Viewer Story 1).
+     */
+    private void handleViewAll() {
+        textKeyword.clear();
+        comboCategory.setValue("All");
+        if (theDatabase != null) {
+            ControllerViewerHome.performLoadAllLessons(theDatabase, model);
+        }
+        List<LessonLearned> all = ControllerViewerHome.performResetToAll(model);
+        tableItems.setAll(all);
+        clearDetailExplorer();
+        setStatus("Showing all " + all.size() + " lessons learned.", "#1D4ED8");
+    }
+
+    /**
+     * Populates the right-hand read-only detail explorer with the selected lesson (Viewer Story 3).
+     *
+     * @param lesson selected LessonLearned entity
+     */
+    private void renderLessonDetail(LessonLearned lesson) {
+        labelDetailTitle.setText("#" + lesson.getId() + " — " + lesson.getTitle());
+
+        String formattedDate = DATE_FMT.format(Instant.ofEpochMilli(lesson.getCreatedAt()));
+        labelDetailMeta.setText("Category: " + lesson.getCategory()
+                + "   |   Author: " + lesson.getAuthor()
+                + "   |   Created: " + formattedDate);
+
+        String verifiedText = lesson.isVerified() ? "Staff Verified" : "Unverified";
+        String lockText = lesson.isLocked() ? "Locked" : "Open";
+        labelDetailBadges.setText("Status: " + verifiedText
+                + "   |   Governance: " + lockText
+                + "   |   Endorsements: " + lesson.getEndorsementCount());
+
+        String tags = model.getApprovedTagsForLesson(lesson.getId());
+        labelDetailTags.setText("Curator Search Tags: " + (tags.isEmpty() ? "(none assigned)" : tags));
+
+        areaDetailDescription.setText(lesson.getDescription() != null ? lesson.getDescription() : "");
+
+        StringBuilder exp = new StringBuilder();
+        exp.append("Time Spent: ").append(lesson.getTimeSpentMinutes()).append(" minutes\n");
+        exp.append("Team Effort: ")
+                .append(lesson.getTeamEffort() != null && !lesson.getTeamEffort().isEmpty()
+                        ? lesson.getTeamEffort() : "(not recorded)")
+                .append("\n");
+        exp.append("Experience Notes: ")
+                .append(lesson.getExperienceDetails() != null && !lesson.getExperienceDetails().isEmpty()
+                        ? lesson.getExperienceDetails() : "(not recorded)");
+        areaDetailExperience.setText(exp.toString());
+
+        setStatus("Exploring Lesson #" + lesson.getId() + ": " + lesson.getTitle(), "#0D9488");
+    }
+
+    /**
+     * Clears the right-hand detail explorer when no row is selected.
+     */
+    private void clearDetailExplorer() {
+        labelDetailTitle.setText("Select a lesson from the list to explore its details.");
+        labelDetailMeta.setText("");
+        labelDetailBadges.setText("");
+        labelDetailTags.setText("");
+        areaDetailDescription.clear();
+        areaDetailExperience.clear();
+    }
+
+    /**
+     * Updates the status label message and color.
+     *
+     * @param message status text
+     * @param hexColor CSS hex color string
+     */
+    private void setStatus(String message, String hexColor) {
+        labelStatus.setText(message);
+        labelStatus.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: " + hexColor + ";");
+    }
 }
