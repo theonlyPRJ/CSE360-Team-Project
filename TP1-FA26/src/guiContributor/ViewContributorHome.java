@@ -240,7 +240,7 @@ public class ViewContributorHome {
 
         setupButtonUI(button_SaveExperience, "Dialog", 12, 150, Pos.CENTER, 25, 545);
 
-        // Selection & Locking Check Listener
+        // Selection & Locking Check Listener (Epic 5: US-S5.2)
         table_Lessons.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, selected) -> {
             if (selected != null) {
                 text_LessonID.setText(String.valueOf(selected.getId()));
@@ -254,15 +254,9 @@ public class ViewContributorHome {
                 text_TimeSpent.setText(String.valueOf(selected.getTimeSpentMinutes()));
                 text_TeamEffort.setText(selected.getTeamEffort() != null ? selected.getTeamEffort() : "");
 
-                // Enforce Locking Rules (Prevent update/delete if locked by curator)
-                boolean isLocked = selected.isLocked();
-                button_UpdateLesson.setDisable(isLocked);
-                button_DeleteLesson.setDisable(isLocked);
-
-                if (isLocked) {
-                    label_Status.setText("This lesson is LOCKED and cannot be modified or deleted.");
-                    label_Status.setStyle("-fx-text-fill: orange; -fx-font-weight: bold;");
-                }
+                applyLockStateToUI(selected);
+            } else {
+                resetLockStateUI();
             }
         });
 
@@ -289,6 +283,16 @@ public class ViewContributorHome {
                     return;
                 }
 
+                LessonLearned existing = theDatabase.getLessonById(id);
+                if (existing != null) {
+                    String lockError = ContributorValidator.verifyExperienceUpdateAllowed(existing);
+                    if (!lockError.isEmpty()) {
+                        label_Status.setText(lockError);
+                        label_Status.setStyle("-fx-text-fill: orange; -fx-font-weight: bold;");
+                        showAlert(Alert.AlertType.WARNING, "Locked Field", lockError);
+                        return;
+                    }
+                }
                 boolean updated = theDatabase.updateLessonExperienceAndLocks(id, expDetails, timeSpent, teamEffort);
                 if (updated) {
                     label_Status.setText("Experience information added for Lesson ID " + id + "!");
@@ -336,16 +340,7 @@ public class ViewContributorHome {
         table_Lessons.getColumns().addAll(colId, colTitle, colDesc, colCat);
         table_Lessons.setItems(lessonData);
 
-        // Row Selection Auto-Fill
-        table_Lessons.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, selected) -> {
-            if (selected != null) {
-                text_LessonID.setText(String.valueOf(selected.getId()));
-                text_Title.setText(selected.getTitle());
-                text_Description.setText(selected.getDescription());
-                text_Author.setText(selected.getAuthor());
-                text_Category.setText(selected.getCategory());
-            }
-        });
+
 
         // ==================== Handlers with Checked SQLException Handling ====================
 
@@ -425,6 +420,16 @@ public class ViewContributorHome {
                     return;
                 }
 
+                LessonLearned existing = theDatabase.getLessonById(id);
+                if (existing != null) {
+                    String lockError = ContributorValidator.verifyUpdateAllowed(existing, title, desc, cat);
+                    if (!lockError.isEmpty()) {
+                        label_Status.setText(lockError);
+                        label_Status.setStyle("-fx-text-fill: orange; -fx-font-weight: bold;");
+                        showAlert(Alert.AlertType.WARNING, "Locked Lesson or Field", lockError);
+                        return;
+                    }
+                }
                 boolean updated = theDatabase.updateLesson(id, title, desc, cat);
                 if (updated) {
                     label_Status.setText("Lesson ID " + id + " updated successfully.");
@@ -447,6 +452,16 @@ public class ViewContributorHome {
         button_DeleteLesson.setOnAction(e -> {
             try {
                 int id = Integer.parseInt(text_LessonID.getText().trim());
+                LessonLearned existing = theDatabase.getLessonById(id);
+                if (existing != null) {
+                    String deleteError = ContributorValidator.verifyDeleteAllowed(existing, theUser);
+                    if (!deleteError.isEmpty()) {
+                        label_Status.setText(deleteError);
+                        label_Status.setStyle("-fx-text-fill: orange; -fx-font-weight: bold;");
+                        showAlert(Alert.AlertType.WARNING, "Delete Prevented", deleteError);
+                        return;
+                    }
+                }
                 boolean deleted = theDatabase.deleteLesson(id);
                 if (deleted) {
                     label_Status.setText("Lesson ID " + id + " deleted permanently.");
@@ -520,6 +535,86 @@ public class ViewContributorHome {
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.showAndWait();
+    }
+
+    /**
+     * Applies field-level and full-lesson lock indicators and read-only states to the UI (US-S5.2).
+     * 
+     * @param selected currently selected LessonLearned record
+     */
+    private static void applyLockStateToUI(LessonLearned selected) {
+        boolean fullLock = selected.isLocked();
+        boolean titleLock = selected.isFieldLocked("title");
+        boolean descLock = selected.isFieldLocked("description");
+        boolean catLock = selected.isFieldLocked("category");
+        boolean expLock = selected.isFieldLocked("experience");
+
+        text_Title.setEditable(!titleLock);
+        text_Title.setStyle(titleLock ? "-fx-control-inner-background: #eeeeee;" : "");
+        label_Title.setText(titleLock ? "Title (4-64 chars) [LOCKED]:" : "Title (4-64 chars):");
+
+        text_Description.setEditable(!descLock);
+        text_Description.setStyle(descLock ? "-fx-control-inner-background: #eeeeee;" : "");
+        label_Desc.setText(descLock ? "Description (10-1000 chars) [LOCKED]:" : "Description (10-1000 chars):");
+
+        text_Category.setEditable(!catLock);
+        text_Category.setStyle(catLock ? "-fx-control-inner-background: #eeeeee;" : "");
+        label_Category.setText(catLock ? "Category [LOCKED]:" : "Category:");
+
+        text_ExperienceDetails.setEditable(!expLock);
+        text_TimeSpent.setEditable(!expLock);
+        text_TeamEffort.setEditable(!expLock);
+        text_ExperienceDetails.setStyle(expLock ? "-fx-control-inner-background: #eeeeee;" : "");
+        text_TimeSpent.setStyle(expLock ? "-fx-control-inner-background: #eeeeee;" : "");
+        text_TeamEffort.setStyle(expLock ? "-fx-control-inner-background: #eeeeee;" : "");
+        button_SaveExperience.setDisable(expLock);
+
+        // US-S5.2: Delete is disabled whenever the full lesson or any field is locked
+        button_DeleteLesson.setDisable(selected.hasAnyLockedField());
+        button_UpdateLesson.setDisable(fullLock);
+
+        if (selected.hasAnyLockedField()) {
+            String reason = (selected.getLockReason() != null && !selected.getLockReason().isEmpty())
+                    ? " (" + selected.getLockReason() + ")"
+                    : "";
+            if (fullLock) {
+                label_Status.setText("FULL LESSON LOCKED: Read-only, delete disabled." + reason);
+            } else {
+                label_Status.setText("PARTIAL LOCK: Locked fields are read-only; delete disabled." + reason);
+            }
+            label_Status.setStyle("-fx-text-fill: orange; -fx-font-weight: bold;");
+        } else {
+            label_Status.setText("Lesson ID " + selected.getId() + " selected (unlocked).");
+            label_Status.setStyle("-fx-text-fill: #0044cc; -fx-font-weight: bold;");
+        }
+    }
+
+    /**
+     * Resets all field lock indicators and enables action buttons when no locked row is selected.
+     */
+    private static void resetLockStateUI() {
+        text_Title.setEditable(true);
+        text_Title.setStyle("");
+        label_Title.setText("Title (4-64 chars):");
+
+        text_Description.setEditable(true);
+        text_Description.setStyle("");
+        label_Desc.setText("Description (10-1000 chars):");
+
+        text_Category.setEditable(true);
+        text_Category.setStyle("");
+        label_Category.setText("Category:");
+
+        text_ExperienceDetails.setEditable(true);
+        text_TimeSpent.setEditable(true);
+        text_TeamEffort.setEditable(true);
+        text_ExperienceDetails.setStyle("");
+        text_TimeSpent.setStyle("");
+        text_TeamEffort.setStyle("");
+
+        button_SaveExperience.setDisable(false);
+        button_UpdateLesson.setDisable(false);
+        button_DeleteLesson.setDisable(false);
     }
 
     private static void setupLabelUI(Label l, String ff, double f, double w, Pos p, double x, double y) {
