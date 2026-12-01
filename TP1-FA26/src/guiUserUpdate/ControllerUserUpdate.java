@@ -48,7 +48,7 @@ public class ControllerUserUpdate {
 			guiContributor.ViewContributorHome.displayRole1Home(theStage, theUser);
 			break;
 		case 3:
-			guiViewer.ViewViewerHome.displayRole2Home(theStage, theUser);
+			guiViewer.ViewViewerHome.displayViewerHome(theStage, theUser);
 			break;
 		default: 
 			System.out.println("*** ERROR *** UserUpdate goToUserHome has an invalid role: " + 
