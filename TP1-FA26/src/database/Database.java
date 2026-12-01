@@ -138,21 +138,31 @@ public class Database {
                 + "timeSpentMinutes INT DEFAULT 0, "
                 + "teamEffort VARCHAR(255), "
                 + "isLocked BOOLEAN DEFAULT FALSE, "
-                + "isDescriptionLocked BOOLEAN DEFAULT FALSE, "
-                + "searchTags CLOB, "
-                + "refinedContent CLOB)";
-        statement.execute(lessonsTable);
-        
-        
-        // Ensure column additions for existing tables / backward compatibility
-        try {
-            statement.execute("ALTER TABLE userDB ADD COLUMN IF NOT EXISTS oneTimePassword VARCHAR(255) DEFAULT NULL");
-            statement.execute("ALTER TABLE userDB ADD COLUMN IF NOT EXISTS isOtpActive BOOL DEFAULT FALSE");
-            statement.execute("ALTER TABLE userDB ADD COLUMN IF NOT EXISTS curatorRole BOOL DEFAULT FALSE");
-            statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS searchTags CLOB");
-            statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS refinedContent CLOB");
+				+ "isTitleLocked BOOLEAN DEFAULT FALSE, "
+				+ "isDescriptionLocked BOOLEAN DEFAULT FALSE, "
+				+ "isCategoryLocked BOOLEAN DEFAULT FALSE, "
+				+ "isExperienceLocked BOOLEAN DEFAULT FALSE, "
+				+ "lockReason VARCHAR(500) DEFAULT '', "
+				+ "lockedBy VARCHAR(255) DEFAULT '', "
+				+ "searchTags CLOB, "
+				+ "refinedContent CLOB)";
+		statement.execute(lessonsTable);
+
+		// Ensure column additions for existing H2 database files
+		try {
+			statement.execute("ALTER TABLE userDB ADD COLUMN IF NOT EXISTS oneTimePassword VARCHAR(255) DEFAULT NULL");
+			statement.execute("ALTER TABLE userDB ADD COLUMN IF NOT EXISTS isOtpActive BOOL DEFAULT FALSE");
+			statement.execute("ALTER TABLE userDB ADD COLUMN IF NOT EXISTS curatorRole BOOL DEFAULT FALSE");
+			statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS isTitleLocked BOOLEAN DEFAULT FALSE");
+			statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS isCategoryLocked BOOLEAN DEFAULT FALSE");
+			statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS isExperienceLocked BOOLEAN DEFAULT FALSE");
+			statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS lockReason VARCHAR(500) DEFAULT ''");
+			statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS lockedBy VARCHAR(255) DEFAULT ''");
+			statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS searchTags CLOB");
+			statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS refinedContent CLOB");
+
         } catch (SQLException ignored) {
-            // Columns already exist
+            // Columns already exist in current schema
         }
 
         // Create the invitation codes table
@@ -1264,22 +1274,62 @@ public int createLesson(entityClasses.LessonLearned lesson) throws SQLException 
  * @return List of all stored LessonLearned objects
  * @throws SQLException on query execution error
  */
+private static final String LESSON_SELECT_COLUMNS =
+    "id, title, description, author, category, createdAt, "
+    + "experienceDetails, timeSpentMinutes, teamEffort, "
+    + "isLocked, isTitleLocked, isDescriptionLocked, isCategoryLocked, isExperienceLocked, "
+    + "lockReason, lockedBy";
+
+private entityClasses.LessonLearned mapLessonFromResultSet(ResultSet rs) throws SQLException {
+    entityClasses.LessonLearned lesson = new entityClasses.LessonLearned(
+        rs.getInt("id"),
+        rs.getString("title"),
+        rs.getString("description"),
+        rs.getString("author"),
+        rs.getString("category"),
+        rs.getLong("createdAt")
+    );
+    lesson.setExperienceDetails(rs.getString("experienceDetails"));
+    lesson.setTimeSpentMinutes(rs.getInt("timeSpentMinutes"));
+    lesson.setTeamEffort(rs.getString("teamEffort"));
+    lesson.setLocked(rs.getBoolean("isLocked"));
+    lesson.setTitleLocked(rs.getBoolean("isTitleLocked"));
+    lesson.setDescriptionLocked(rs.getBoolean("isDescriptionLocked"));
+    lesson.setCategoryLocked(rs.getBoolean("isCategoryLocked"));
+    lesson.setExperienceLocked(rs.getBoolean("isExperienceLocked"));
+    lesson.setLockReason(rs.getString("lockReason"));
+    lesson.setLockedBy(rs.getString("lockedBy"));
+    return lesson;
+}
+
+/**
+ * READ (BY ID): Retrieves a single LessonLearned record by primary key ID.
+ * 
+ * @param id Primary key ID of the lesson
+ * @return Matching LessonLearned entity, or null if not found
+ * @throws SQLException on query execution error
+ */
+public entityClasses.LessonLearned getLessonById(int id) throws SQLException {
+    String sql = "SELECT " + LESSON_SELECT_COLUMNS + " FROM lessonsLearned WHERE id = ?";
+    try (PreparedStatement pstmt = connection.prepareStatement(sql)) {
+        pstmt.setInt(1, id);
+        try (ResultSet rs = pstmt.executeQuery()) {
+            if (rs.next()) {
+                return mapLessonFromResultSet(rs);
+            }
+        }
+    }
+    return null;
+}
+
 public List<entityClasses.LessonLearned> getAllLessons() throws SQLException {
     List<entityClasses.LessonLearned> list = new ArrayList<>();
-    String sql = "SELECT id, title, description, author, category, createdAt FROM lessonsLearned ORDER BY id DESC";
+    String sql = "SELECT " + LESSON_SELECT_COLUMNS + " FROM lessonsLearned ORDER BY id DESC";
 
     try (PreparedStatement pstmt = connection.prepareStatement(sql);
          ResultSet rs = pstmt.executeQuery()) {
         while (rs.next()) {
-            entityClasses.LessonLearned lesson = new entityClasses.LessonLearned(
-                rs.getInt("id"),
-                rs.getString("title"),
-                rs.getString("description"),
-                rs.getString("author"),
-                rs.getString("category"),
-                rs.getLong("createdAt")
-            );
-            list.add(lesson);
+            list.add(mapLessonFromResultSet(rs));
         }
     }
     return list;
@@ -1296,7 +1346,7 @@ public List<entityClasses.LessonLearned> getAllLessons() throws SQLException {
 public List<entityClasses.LessonLearned> searchLessons(String keyword, String category) throws SQLException {
     List<entityClasses.LessonLearned> subset = new ArrayList<>();
     StringBuilder sql = new StringBuilder(
-        "SELECT id, title, description, author, category, createdAt FROM lessonsLearned WHERE 1=1"
+        "SELECT " + LESSON_SELECT_COLUMNS + " FROM lessonsLearned WHERE 1=1"
     );
 
     boolean hasKeyword = (keyword != null && !keyword.trim().isEmpty());
@@ -1323,14 +1373,7 @@ public List<entityClasses.LessonLearned> searchLessons(String keyword, String ca
 
         try (ResultSet rs = pstmt.executeQuery()) {
             while (rs.next()) {
-                subset.add(new entityClasses.LessonLearned(
-                    rs.getInt("id"),
-                    rs.getString("title"),
-                    rs.getString("description"),
-                    rs.getString("author"),
-                    rs.getString("category"),
-                    rs.getLong("createdAt")
-                ));
+                subset.add(mapLessonFromResultSet(rs));
             }
         }
     }
@@ -1338,22 +1381,42 @@ public List<entityClasses.LessonLearned> searchLessons(String keyword, String ca
 }
 
 /**
- * UPDATE: Updates the title, description, and category of an existing lesson by ID.
+ * UPDATE: Updates the title, description, and category of an existing lesson by ID,
+ * enforcing Epic 5 full-lesson and field-level locks before committing SQL changes.
  * 
  * @param id          The primary key of the record to update
  * @param title       New title (4-64 characters)
  * @param description New description (10-1000 characters)
  * @param category    New category
- * @return true if row was successfully updated, false if record does not exist
+ * @return true if row was successfully updated, false if missing or blocked by a lock
  * @throws SQLException on database update error
  */
 public boolean updateLesson(int id, String title, String description, String category) throws SQLException {
+    entityClasses.LessonLearned existing = getLessonById(id);
+    if (existing == null || existing.isLocked()) {
+        return false;
+    }
+    String trimmedTitle = title != null ? title.trim() : "";
+    String trimmedDesc = description != null ? description.trim() : "";
+    String trimmedCat = category != null ? category.trim() : "";
+
+    // Enforce field-level locks at the persistence layer so direct callers cannot bypass UI controls
+    if (existing.isTitleLocked() && !trimmedTitle.equals(existing.getTitle())) {
+        return false;
+    }
+    if (existing.isDescriptionLocked() && !trimmedDesc.equals(existing.getDescription())) {
+        return false;
+    }
+    if (existing.isCategoryLocked() && !trimmedCat.equals(existing.getCategory())) {
+        return false;
+    }
+
     String sql = "UPDATE lessonsLearned SET title = ?, description = ?, category = ? WHERE id = ?";
 
     try (PreparedStatement pstmt = connection.prepareStatement(sql)) {
-        pstmt.setString(1, title.trim());
-        pstmt.setString(2, description.trim());
-        pstmt.setString(3, category.trim());
+        pstmt.setString(1, trimmedTitle);
+        pstmt.setString(2, trimmedDesc);
+        pstmt.setString(3, trimmedCat);
         pstmt.setInt(4, id);
 
         int rowsAffected = pstmt.executeUpdate();
@@ -1362,13 +1425,19 @@ public boolean updateLesson(int id, String title, String description, String cat
 }
 
 /**
- * DELETE: Permanently removes a lesson learned record by unique primary key ID.
+ * DELETE: Permanently removes a lesson learned record by unique primary key ID,
+ * blocking deletion whenever the full lesson or any field is locked (Epic 5 US-S5.2).
  * 
  * @param id The unique record ID to delete
- * @return true if deleted, false if record ID does not exist in the database
+ * @return true if deleted, false if record does not exist or is locked
  * @throws SQLException on database deletion error
  */
 public boolean deleteLesson(int id) throws SQLException {
+    entityClasses.LessonLearned existing = getLessonById(id);
+    if (existing == null || !existing.canDelete()) {
+        return false;
+    }
+
     String sql = "DELETE FROM lessonsLearned WHERE id = ?";
 
     try (PreparedStatement pstmt = connection.prepareStatement(sql)) {
@@ -1387,28 +1456,13 @@ public boolean deleteLesson(int id) throws SQLException {
  */
 public List<entityClasses.LessonLearned> getLessonsByAuthor(String author) throws SQLException {
     List<entityClasses.LessonLearned> list = new ArrayList<>();
-    String sql = "SELECT id, title, description, author, category, createdAt, "
-               + "experienceDetails, timeSpentMinutes, teamEffort, isLocked, isDescriptionLocked "
-               + "FROM lessonsLearned WHERE author = ? ORDER BY id DESC";
+    String sql = "SELECT " + LESSON_SELECT_COLUMNS + " FROM lessonsLearned WHERE author = ? ORDER BY id DESC";
 
     try (PreparedStatement pstmt = connection.prepareStatement(sql)) {
         pstmt.setString(1, author.trim());
         try (ResultSet rs = pstmt.executeQuery()) {
             while (rs.next()) {
-                entityClasses.LessonLearned lesson = new entityClasses.LessonLearned(
-                    rs.getInt("id"),
-                    rs.getString("title"),
-                    rs.getString("description"),
-                    rs.getString("author"),
-                    rs.getString("category"),
-                    rs.getLong("createdAt")
-                );
-                lesson.setExperienceDetails(rs.getString("experienceDetails"));
-                lesson.setTimeSpentMinutes(rs.getInt("timeSpentMinutes"));
-                lesson.setTeamEffort(rs.getString("teamEffort"));
-                lesson.setLocked(rs.getBoolean("isLocked"));
-                lesson.setDescriptionLocked(rs.getBoolean("isDescriptionLocked"));
-                list.add(lesson);
+                list.add(mapLessonFromResultSet(rs));
             }
         }
     }
@@ -1416,16 +1470,21 @@ public List<entityClasses.LessonLearned> getLessonsByAuthor(String author) throw
 }
 
 /**
- * UPDATE EXPERIENCE & LOCKS: Updates experience info and lock states for an existing lesson.
+ * UPDATE EXPERIENCE & LOCKS: Updates experience info for an existing lesson if unlocked.
  * 
  * @param id The primary key ID of the lesson
  * @param experienceDetails Experience notes
  * @param timeSpentMinutes Time spent in minutes
  * @param teamEffort Team effort breakdown
- * @return true if successfully updated, false otherwise
+ * @return true if successfully updated, false if missing or locked
  * @throws SQLException on database update error
  */
 public boolean updateLessonExperienceAndLocks(int id, String experienceDetails, int timeSpentMinutes, String teamEffort) throws SQLException {
+    entityClasses.LessonLearned existing = getLessonById(id);
+    if (existing == null || existing.isLocked() || existing.isExperienceLocked()) {
+        return false;
+    }
+
     String sql = "UPDATE lessonsLearned SET experienceDetails = ?, timeSpentMinutes = ?, teamEffort = ? WHERE id = ?";
 
     try (PreparedStatement pstmt = connection.prepareStatement(sql)) {
@@ -1436,6 +1495,60 @@ public boolean updateLessonExperienceAndLocks(int id, String experienceDetails, 
 
         int rowsAffected = pstmt.executeUpdate();
         return rowsAffected > 0;
+    }
+}
+
+/**
+ * CURATOR LOCK (FULL LESSON): Persists full-lesson lock status, reason, and curator username (US-S5.1).
+ * 
+ * @param id primary key ID of the lesson
+ * @param locked true to lock the full lesson, false to unlock
+ * @param reason optional lock reason
+ * @param curatorName username of the curator applying the lock
+ * @return true if updated, false if record not found
+ * @throws SQLException on database update error
+ */
+public boolean updateFullLessonLock(int id, boolean locked, String reason, String curatorName) throws SQLException {
+    entityClasses.LessonLearned existing = getLessonById(id);
+    if (existing == null) {
+        return false;
+    }
+    existing.applyFullLock(locked, reason, curatorName);
+    return persistLockState(existing);
+}
+
+/**
+ * CURATOR LOCK (FIELD LEVEL): Persists a field-level lock status, reason, and curator username (US-S5.1).
+ * 
+ * @param id primary key ID of the lesson
+ * @param fieldName logical field name ("title", "description", "category", "experience")
+ * @param locked true to lock the field, false to unlock
+ * @param reason optional lock reason
+ * @param curatorName username of the curator applying the lock
+ * @return true if record found and fieldName valid, false otherwise
+ * @throws SQLException on database update error
+ */
+public boolean updateFieldLock(int id, String fieldName, boolean locked, String reason, String curatorName) throws SQLException {
+    entityClasses.LessonLearned existing = getLessonById(id);
+    if (existing == null || !existing.applyFieldLock(fieldName, locked, reason, curatorName)) {
+        return false;
+    }
+    return persistLockState(existing);
+}
+
+private boolean persistLockState(entityClasses.LessonLearned lesson) throws SQLException {
+    String sql = "UPDATE lessonsLearned SET isLocked = ?, isTitleLocked = ?, isDescriptionLocked = ?, "
+               + "isCategoryLocked = ?, isExperienceLocked = ?, lockReason = ?, lockedBy = ? WHERE id = ?";
+    try (PreparedStatement pstmt = connection.prepareStatement(sql)) {
+        pstmt.setBoolean(1, lesson.isLocked());
+        pstmt.setBoolean(2, lesson.isTitleLocked());
+        pstmt.setBoolean(3, lesson.isDescriptionLocked());
+        pstmt.setBoolean(4, lesson.isCategoryLocked());
+        pstmt.setBoolean(5, lesson.isExperienceLocked());
+        pstmt.setString(6, lesson.getLockReason());
+        pstmt.setString(7, lesson.getLockedBy());
+        pstmt.setInt(8, lesson.getId());
+        return pstmt.executeUpdate() > 0;
     }
 }
 }

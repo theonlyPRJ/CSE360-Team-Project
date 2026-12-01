@@ -1,3 +1,4 @@
+//<<<<<<< HEAD
 package guiTools;
 
 public class LessonValidation {
@@ -16,5 +17,5 @@ public class LessonValidation {
             return "Validation Error: Category cannot be empty.";
         }
         return null; // Valid
-    }
-}
+    }}
+//=======

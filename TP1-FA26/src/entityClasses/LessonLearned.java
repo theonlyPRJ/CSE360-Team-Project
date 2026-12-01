@@ -5,9 +5,12 @@ package entityClasses;
  * 
  * <p> Description: Encapsulates all data attributes for an individual Lesson Learned.
  * Satisfies Contributor Phase Two User Stories (US-HW2-01 through US-HW2-04),
- * supports experiential effort tracking and curator field-locking, and provides 
- * forward compatibility for TP3 Administrator moderation, peer review 
- * endorsements, and staff verification epics. </p>
+ * supports experiential effort tracking and curator field-level/full-lesson locking
+ * (TP3 Epic 5: US-S5.1, US-S5.2), and provides forward compatibility for TP3 moderation,
+ * peer review endorsements, and staff verification epics. </p>
+ * 
+ * <p> Tested By: {@code testing.Epic5LockingJUnitTest},
+ * {@code testing.ContributorTestingAutomation}, and Manual Tests MT-01 through MT-03. </p>
  * 
  * <p> Copyright: Lynn Robert Carter © 2025 </p>
  * 
@@ -16,7 +19,7 @@ package entityClasses;
  * @author Gauri Taneja
  * @author Junbo You
  * 
- * @version 2.10    2026-10-26 Complete Entity supporting core, experience, curator locking, and TP3 forward fields.
+ * @version 3.00    2026-11-29 Added field-level locking, lock reason, and delete guard helpers for TP3 Epic 5.
  */
 public class LessonLearned {
 
@@ -56,13 +59,16 @@ public class LessonLearned {
     private String teamEffort = "";
 
     // =========================================================================
-    // 3. CURATOR & MODERATION LOCKING ATTRIBUTES
+    // 3. CURATOR & STAFF LOCKING ATTRIBUTES (TP3 Epic 5: US-S5.1, US-S5.2)
     // =========================================================================
 
-    /** Status flag indicating whether the entire lesson is locked from modification. */
+    /** Status flag indicating whether the entire lesson is locked from modification or deletion. */
     private boolean isLocked = false;
 
-    /** Status flag indicating whether the descriptive body is locked by curators. */
+    /** Status flag indicating whether the title field is locked by a curator. */
+    private boolean isTitleLocked = false;
+
+    /** Status flag indicating whether the description field is locked by a curator. */
     private boolean isDescriptionLocked = false;
     
     /** Curator-approved or AI-generated search tags and semantic keywords. */
@@ -70,6 +76,18 @@ public class LessonLearned {
 
     /** AI-refined and curator-edited lesson description content. */
     private String refinedContent = "";
+
+    /** Status flag indicating whether the category field is locked by a curator. */
+    private boolean isCategoryLocked = false;
+
+    /** Status flag indicating whether the experience and effort fields are locked by a curator. */
+    private boolean isExperienceLocked = false;
+
+    /** Optional curator note explaining why the lesson or field was locked. */
+    private String lockReason = "";
+
+    /** Username of the curator or staff member who last applied a lock. */
+    private String lockedBy = "";
 
     // =========================================================================
     // 4. FORWARD-COMPATIBLE ATTRIBUTES FOR TP3 EPICS (Rubric 3.3)
@@ -105,7 +123,12 @@ public class LessonLearned {
         this.timeSpentMinutes = 0;
         this.teamEffort = "";
         this.isLocked = false;
+        this.isTitleLocked = false;
         this.isDescriptionLocked = false;
+        this.isCategoryLocked = false;
+        this.isExperienceLocked = false;
+        this.lockReason = "";
+        this.lockedBy = "";
         this.isFlagged = false;
         this.moderationNote = "";
         this.endorsementCount = 0;
@@ -145,7 +168,12 @@ public class LessonLearned {
         this.timeSpentMinutes = 0;
         this.teamEffort = "";
         this.isLocked = false;
+        this.isTitleLocked = false;
         this.isDescriptionLocked = false;
+        this.isCategoryLocked = false;
+        this.isExperienceLocked = false;
+        this.lockReason = "";
+        this.lockedBy = "";
         this.isFlagged = false;
         this.moderationNote = "";
         this.endorsementCount = 0;
@@ -323,7 +351,7 @@ public class LessonLearned {
     }
 
     // =========================================================================
-    // CURATOR LOCKING GETTERS AND SETTERS
+    // CURATOR LOCKING GETTERS, SETTERS, AND HELPERS (TP3 Epic 5)
     // =========================================================================
 
     /**
@@ -345,6 +373,24 @@ public class LessonLearned {
     }
 
     /**
+     * Evaluates whether the title field is individually locked by a curator.
+     * 
+     * @return true if title is locked, false otherwise
+     */
+    public boolean isTitleLocked() {
+        return isTitleLocked;
+    }
+
+    /**
+     * Sets the lock status for the title field.
+     * 
+     * @param isTitleLocked boolean title lock state
+     */
+    public void setTitleLocked(boolean isTitleLocked) {
+        this.isTitleLocked = isTitleLocked;
+    }
+
+    /**
      * Evaluates whether the description field is locked by curators.
      * 
      * @return true if description locked, false otherwise
@@ -360,6 +406,190 @@ public class LessonLearned {
      */
     public void setDescriptionLocked(boolean isDescriptionLocked) {
         this.isDescriptionLocked = isDescriptionLocked;
+    }
+
+    /**
+     * Evaluates whether the category field is locked by curators.
+     * 
+     * @return true if category locked, false otherwise
+     */
+    public boolean isCategoryLocked() {
+        return isCategoryLocked;
+    }
+
+    /**
+     * Sets the category lock status for this lesson.
+     * 
+     * @param isCategoryLocked boolean category lock state
+     */
+    public void setCategoryLocked(boolean isCategoryLocked) {
+        this.isCategoryLocked = isCategoryLocked;
+    }
+
+    /**
+     * Evaluates whether the experience and effort fields are locked by curators.
+     * 
+     * @return true if experience fields are locked, false otherwise
+     */
+    public boolean isExperienceLocked() {
+        return isExperienceLocked;
+    }
+
+    /**
+     * Sets the experience and effort lock status for this lesson.
+     * 
+     * @param isExperienceLocked boolean experience lock state
+     */
+    public void setExperienceLocked(boolean isExperienceLocked) {
+        this.isExperienceLocked = isExperienceLocked;
+    }
+
+    /**
+     * Returns the optional lock reason attached by a curator.
+     * 
+     * @return lock reason string (empty if none provided)
+     */
+    public String getLockReason() {
+        return lockReason;
+    }
+
+    /**
+     * Sets the optional lock reason attached by a curator.
+     * 
+     * @param lockReason curator explanation string
+     */
+    public void setLockReason(String lockReason) {
+        this.lockReason = (lockReason != null) ? lockReason.trim() : "";
+    }
+
+    /**
+     * Returns the username of the curator who applied the lock.
+     * 
+     * @return curator username string
+     */
+    public String getLockedBy() {
+        return lockedBy;
+    }
+
+    /**
+     * Sets the username of the curator who applied the lock.
+     * 
+     * @param lockedBy curator username string
+     */
+    public void setLockedBy(String lockedBy) {
+        this.lockedBy = (lockedBy != null) ? lockedBy.trim() : "";
+    }
+
+    /**
+     * Checks whether the full lesson or any individual field is currently locked.
+     * Used by US-S5.2 to disable deletion whenever any part of a lesson is locked.
+     * 
+     * @return true if full lesson or any field is locked, false if completely unlocked
+     */
+    public boolean hasAnyLockedField() {
+        return isLocked || isTitleLocked || isDescriptionLocked || isCategoryLocked || isExperienceLocked;
+    }
+
+    /**
+     * Checks whether a specific named field is locked, accounting for full-lesson locks.
+     * 
+     * @param fieldName logical field name ("title", "description", "category", "experience")
+     * @return true if the field is locked directly or via full-lesson lock
+     */
+    public boolean isFieldLocked(String fieldName) {
+        // A full-lesson lock overrides individual field flags so callers only need one check
+        if (isLocked) {
+            return true;
+        }
+        if (fieldName == null) {
+            return false;
+        }
+        switch (fieldName.trim().toLowerCase()) {
+            case "title":
+                return isTitleLocked;
+            case "description":
+                return isDescriptionLocked;
+            case "category":
+                return isCategoryLocked;
+            case "experience":
+            case "effort":
+                return isExperienceLocked;
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * Determines whether a contributor is permitted to delete this lesson.
+     * Per US-S5.2, deletion is blocked if the lesson or any of its fields is locked.
+     * 
+     * @return true if no locks are active, false if deletion is blocked
+     */
+    public boolean canDelete() {
+        return !hasAnyLockedField();
+    }
+
+    /**
+     * Applies or removes a full-lesson lock with an optional reason and curator username.
+     * 
+     * @param locked true to lock the entire lesson, false to unlock
+     * @param reason optional explanation for the lock
+     * @param curatorName username of the curator performing the action
+     */
+    public void applyFullLock(boolean locked, String reason, String curatorName) {
+        this.isLocked = locked;
+        if (locked) {
+            setLockReason(reason);
+            setLockedBy(curatorName);
+        } else if (!hasAnyLockedField()) {
+            // Clear reason metadata only when no field-level locks remain active
+            this.lockReason = "";
+            this.lockedBy = "";
+        }
+    }
+
+    /**
+     * Applies or removes a field-level lock for a single attribute.
+     * 
+     * @param fieldName logical field name ("title", "description", "category", "experience")
+     * @param locked true to lock the field, false to unlock
+     * @param reason optional explanation for the lock
+     * @param curatorName username of the curator performing the action
+     * @return true if fieldName matched a supported field, false otherwise
+     */
+    public boolean applyFieldLock(String fieldName, boolean locked, String reason, String curatorName) {
+        if (fieldName == null) {
+            return false;
+        }
+        switch (fieldName.trim().toLowerCase()) {
+            case "title":
+                this.isTitleLocked = locked;
+                break;
+            case "description":
+                this.isDescriptionLocked = locked;
+                break;
+            case "category":
+                this.isCategoryLocked = locked;
+                break;
+            case "experience":
+            case "effort":
+                this.isExperienceLocked = locked;
+                break;
+            default:
+                return false;
+        }
+        if (locked) {
+            if (reason != null && !reason.trim().isEmpty()) {
+                setLockReason(reason);
+            }
+            if (curatorName != null && !curatorName.trim().isEmpty()) {
+                setLockedBy(curatorName);
+            }
+        } else if (!hasAnyLockedField()) {
+            this.lockReason = "";
+            this.lockedBy = "";
+        }
+        return true;
     }
 
     // =========================================================================
