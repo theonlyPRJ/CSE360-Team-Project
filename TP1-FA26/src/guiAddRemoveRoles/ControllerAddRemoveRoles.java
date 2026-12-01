@@ -75,7 +75,7 @@ public class ControllerAddRemoveRoles {
 		// Clear what had been displayed
 		ViewAddRemoveRoles.theRootPane.getChildren().clear();
 		
-		// Defermine which of the two views to show to the user
+		// Determine which of the two views to show to the user
 		if (ViewAddRemoveRoles.theSelectedUser.compareTo("<Select a User>") == 0) {
 			// Only show the request to select a user to be updated and the ComboBox
 			ViewAddRemoveRoles.theRootPane.getChildren().addAll(
@@ -124,6 +124,7 @@ public class ControllerAddRemoveRoles {
 	private static void setupSelectedUser() {
 		System.out.println("*** Entering setupSelectedUser");
 		
+		
 		// Create the list of roles that could be added for the currently selected user (e.g., Do
 		// not show a role to add that the user already has!)
 		ViewAddRemoveRoles.addList.clear();
@@ -137,6 +138,9 @@ public class ControllerAddRemoveRoles {
 		// Replace Role2 with Viewer if the user does not currently have it
 		if (!theDatabase.getCurrentNewRole2())
 			ViewAddRemoveRoles.addList.add("Viewer");
+		// Add Curator if the user does not currently have it
+		if (!theDatabase.getCurrentCuratorRole())
+			ViewAddRemoveRoles.addList.add("Curator");
 
 		// Create the list of roles that could be removed for the currently selected user (e.g., Do
 		// not show a role to remove that the user does not have!)
@@ -151,6 +155,9 @@ public class ControllerAddRemoveRoles {
 		// Replace Role2 with Viewer if the user currently has it
 		if (theDatabase.getCurrentNewRole2())
 			ViewAddRemoveRoles.removeList.add("Viewer");
+		// Add Curator if the user currently has it
+		if (theDatabase.getCurrentCuratorRole())
+			ViewAddRemoveRoles.removeList.add("Curator");
 		
 		// Create the list or roles that the user currently has with proper use of a comma between
 		// items
@@ -181,6 +188,16 @@ public class ControllerAddRemoveRoles {
 				theCurrentRoles += ", Viewer"; 
 			else {
 				theCurrentRoles += "Viewer";
+				notTheFirst = true;
+			}
+		}
+		
+		// Add string formatting for current roles:
+		if (theDatabase.getCurrentCuratorRole()) {
+			if (notTheFirst)
+				theCurrentRoles += ", Curator"; 
+			else {
+				theCurrentRoles += "Curator";
 				notTheFirst = true;
 			}
 		}
@@ -229,7 +246,10 @@ public class ControllerAddRemoveRoles {
 				dbRoleKey = "Role1";
 			} else if (ViewAddRemoveRoles.theAddRole.equals("Viewer")) {
 				dbRoleKey = "Role2";
+			} else if (ViewAddRemoveRoles.theAddRole.equals("Curator")) {
+				dbRoleKey = "Curator";
 			}
+			
 			
 			// If an actual role was selected, update the database entry for that user for the role
 			if (theDatabase.updateUserRole(ViewAddRemoveRoles.theSelectedUser,
@@ -273,6 +293,8 @@ public class ControllerAddRemoveRoles {
 				dbRoleKey = "Role1";
 			} else if (ViewAddRemoveRoles.theRemoveRole.equals("Viewer")) {
 				dbRoleKey = "Role2";
+			} else if (ViewAddRemoveRoles.theRemoveRole.equals("Curator")) {
+				dbRoleKey = "Curator";
 			}
 			
 			// If an actual role was selected, update the database entry for that user for the role
