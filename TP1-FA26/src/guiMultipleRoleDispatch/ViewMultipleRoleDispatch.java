@@ -111,6 +111,7 @@ public class ViewMultipleRoleDispatch {
         list = new ArrayList<String>();
         list.add("<Select a role>");
         if (theDatabase.getCurrentAdminRole()) list.add("Admin");
+        if (theDatabase.getCurrentCuratorRole()) list.add("Curator");
         if (theDatabase.getCurrentNewRole1()) list.add("Contributor");
         if (theDatabase.getCurrentNewRole2()) list.add("Viewer");
         combobox_SelectRole.setItems(FXCollections.observableArrayList(list));

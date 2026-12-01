@@ -49,31 +49,31 @@ public class ControllerMultipleRoleDispatch {
 	 * the current value of the SelectRole ComboBox. </p>
 	 * 
 	 */
-	static protected void performRole() {
+static protected void performRole() {
 		
 		// Fetch the role from the SelectRole ComboBox
 		String role = guiMultipleRoleDispatch.ViewMultipleRoleDispatch.combobox_SelectRole.getValue();
 
 		// See if Admin
 		if (role.compareTo("Admin") == 0) {
-			
-			// It is Admin Role
 			guiAdminHome.ViewAdminHome.displayAdminHome(
+					guiMultipleRoleDispatch.ViewMultipleRoleDispatch.theStage, 
+					guiMultipleRoleDispatch.ViewMultipleRoleDispatch.theUser);
+			
+		// See if Curator
+		} else if (role.compareTo("Curator") == 0) {
+			guiCurator.ViewCuratorHome.displayCuratorHome(
 					guiMultipleRoleDispatch.ViewMultipleRoleDispatch.theStage, 
 					guiMultipleRoleDispatch.ViewMultipleRoleDispatch.theUser);
 			
 		// See if Contributor or Role1
 		} else if (role.compareTo("Contributor") == 0 || role.compareTo("Role1") == 0) {
-
-			// It is Contributor Role
 			guiContributor.ViewContributorHome.displayContributorHome(
 					guiMultipleRoleDispatch.ViewMultipleRoleDispatch.theStage, 
 					guiMultipleRoleDispatch.ViewMultipleRoleDispatch.theUser);
 			
 		// See if Viewer or Role2
 		} else if (role.compareTo("Viewer") == 0 || role.compareTo("Role2") == 0) {
-			
-			// It is Viewer Role
 			guiViewer.ViewViewerHome.displayViewerHome(
 					guiMultipleRoleDispatch.ViewMultipleRoleDispatch.theStage, 
 					guiMultipleRoleDispatch.ViewMultipleRoleDispatch.theUser);
