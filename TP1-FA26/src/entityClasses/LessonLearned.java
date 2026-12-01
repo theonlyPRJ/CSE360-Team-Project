@@ -70,6 +70,12 @@ public class LessonLearned {
 
     /** Status flag indicating whether the description field is locked by a curator. */
     private boolean isDescriptionLocked = false;
+    
+    /** Curator-approved or AI-generated search tags and semantic keywords. */
+    private String searchTags = "";
+
+    /** AI-refined and curator-edited lesson description content. */
+    private String refinedContent = "";
 
     /** Status flag indicating whether the category field is locked by a curator. */
     private boolean isCategoryLocked = false;
@@ -589,6 +595,22 @@ public class LessonLearned {
     // =========================================================================
     // TP3 FORWARD-COMPATIBLE GETTERS AND SETTERS (Rubric 3.3)
     // =========================================================================
+
+    public String getSearchTags() { 
+    	return searchTags; 
+    }
+    
+    public void setSearchTags(String searchTags) { 
+    	this.searchTags = (searchTags != null) ? searchTags : ""; 
+    }
+
+    public String getRefinedContent() {
+    	return refinedContent; 
+    }
+    
+    public void setRefinedContent(String refinedContent) {
+    	this.refinedContent = (refinedContent != null) ? refinedContent : ""; 
+    }
 
     /**
      * Evaluates whether this record has been flagged for administrative review.

@@ -62,6 +62,7 @@ public class Database {
     private boolean currentAdminRole;
     private boolean currentNewRole1;
     private boolean currentNewRole2;
+    private boolean currentCuratorRole;
 
     /*******
      * <p> Method: Database </p>
@@ -107,9 +108,9 @@ public class Database {
  * 
  */
     private void createTables() throws SQLException {
-        // Create the user database with OTP fields from dev-otp
+        // Create the user database with curatorRole and OTP fields
         String userTable = "CREATE TABLE IF NOT EXISTS userDB ("
-                + "id INT AUTO_INCREMENT PRIMARY KEY, "
+        		+ "id INT AUTO_INCREMENT PRIMARY KEY, "
                 + "userName VARCHAR(255) UNIQUE, "
                 + "password VARCHAR(255), "
                 + "firstName VARCHAR(255), "
@@ -120,13 +121,14 @@ public class Database {
                 + "adminRole BOOL DEFAULT FALSE, "
                 + "newRole1 BOOL DEFAULT FALSE, "
                 + "newRole2 BOOL DEFAULT FALSE, "
+                + "curatorRole BOOL DEFAULT FALSE, "
                 + "oneTimePassword VARCHAR(255) DEFAULT NULL, "
                 + "isOtpActive BOOL DEFAULT FALSE)";
         statement.execute(userTable);
         
-        //LessonShare (Updated with experience and locking columns)
+        // LessonsLearned table updated with experience, locking, and TP3 AI curator fields
         String lessonsTable = "CREATE TABLE IF NOT EXISTS lessonsLearned ("
-        		+ "id INT AUTO_INCREMENT PRIMARY KEY, "
+                + "id INT AUTO_INCREMENT PRIMARY KEY, "
                 + "title VARCHAR(255) NOT NULL, "
                 + "description CLOB NOT NULL, "
                 + "author VARCHAR(255) NOT NULL, "
@@ -136,24 +138,29 @@ public class Database {
                 + "timeSpentMinutes INT DEFAULT 0, "
                 + "teamEffort VARCHAR(255), "
                 + "isLocked BOOLEAN DEFAULT FALSE, "
-                + "isTitleLocked BOOLEAN DEFAULT FALSE, "
-                + "isDescriptionLocked BOOLEAN DEFAULT FALSE, "
-                + "isCategoryLocked BOOLEAN DEFAULT FALSE, "
-                + "isExperienceLocked BOOLEAN DEFAULT FALSE, "
-                + "lockReason VARCHAR(500) DEFAULT '', "
-                + "lockedBy VARCHAR(255) DEFAULT '')";
-        statement.execute(lessonsTable);
-        
-        
-        // Ensure column additions for existing H2 database files created in TP2
-        try {
-            statement.execute("ALTER TABLE userDB ADD COLUMN IF NOT EXISTS oneTimePassword VARCHAR(255) DEFAULT NULL");
-            statement.execute("ALTER TABLE userDB ADD COLUMN IF NOT EXISTS isOtpActive BOOL DEFAULT FALSE");
-            statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS isTitleLocked BOOLEAN DEFAULT FALSE");
-            statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS isCategoryLocked BOOLEAN DEFAULT FALSE");
-            statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS isExperienceLocked BOOLEAN DEFAULT FALSE");
-            statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS lockReason VARCHAR(500) DEFAULT ''");
-            statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS lockedBy VARCHAR(255) DEFAULT ''");
+				+ "isTitleLocked BOOLEAN DEFAULT FALSE, "
+				+ "isDescriptionLocked BOOLEAN DEFAULT FALSE, "
+				+ "isCategoryLocked BOOLEAN DEFAULT FALSE, "
+				+ "isExperienceLocked BOOLEAN DEFAULT FALSE, "
+				+ "lockReason VARCHAR(500) DEFAULT '', "
+				+ "lockedBy VARCHAR(255) DEFAULT '', "
+				+ "searchTags CLOB, "
+				+ "refinedContent CLOB)";
+		statement.execute(lessonsTable);
+
+		// Ensure column additions for existing H2 database files
+		try {
+			statement.execute("ALTER TABLE userDB ADD COLUMN IF NOT EXISTS oneTimePassword VARCHAR(255) DEFAULT NULL");
+			statement.execute("ALTER TABLE userDB ADD COLUMN IF NOT EXISTS isOtpActive BOOL DEFAULT FALSE");
+			statement.execute("ALTER TABLE userDB ADD COLUMN IF NOT EXISTS curatorRole BOOL DEFAULT FALSE");
+			statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS isTitleLocked BOOLEAN DEFAULT FALSE");
+			statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS isCategoryLocked BOOLEAN DEFAULT FALSE");
+			statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS isExperienceLocked BOOLEAN DEFAULT FALSE");
+			statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS lockReason VARCHAR(500) DEFAULT ''");
+			statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS lockedBy VARCHAR(255) DEFAULT ''");
+			statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS searchTags CLOB");
+			statement.execute("ALTER TABLE lessonsLearned ADD COLUMN IF NOT EXISTS refinedContent CLOB");
+
         } catch (SQLException ignored) {
             // Columns already exist in current schema
         }
@@ -221,39 +228,28 @@ public class Database {
  * 
  */
     public void register(User user) throws SQLException {
-        String insertUser = "INSERT INTO userDB (userName, password, firstName, middleName, "
-                + "lastName, preferredFirstName, emailAddress, adminRole, newRole1, newRole2) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    	String insertUser = "INSERT INTO userDB (userName, password, firstName, middleName, "
+                + "lastName, preferredFirstName, emailAddress, adminRole, newRole1, newRole2, curatorRole) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         try (PreparedStatement pstmt = connection.prepareStatement(insertUser)) {
             currentUsername = user.getUserName();
             pstmt.setString(1, currentUsername);
-            
             currentPassword = user.getPassword();
             pstmt.setString(2, currentPassword);
-            
             currentFirstName = user.getFirstName();
             pstmt.setString(3, currentFirstName);
-            
             currentMiddleName = user.getMiddleName(); 
             pstmt.setString(4, currentMiddleName);
-            
             currentLastName = user.getLastName();
             pstmt.setString(5, currentLastName);
-            
             currentPreferredFirstName = user.getPreferredFirstName();
             pstmt.setString(6, currentPreferredFirstName);
-            
             currentEmailAddress = user.getEmailAddress();
             pstmt.setString(7, currentEmailAddress);
-            
-            currentAdminRole = user.getAdminRole();
-            pstmt.setBoolean(8, currentAdminRole);
-            
-            currentNewRole1 = user.getNewRole1();
-            pstmt.setBoolean(9, currentNewRole1);
-            
-            currentNewRole2 = user.getNewRole2();
-            pstmt.setBoolean(10, currentNewRole2);
+            pstmt.setBoolean(8, user.getAdminRole());
+            pstmt.setBoolean(9, user.getNewRole1());
+            pstmt.setBoolean(10, user.getNewRole2());
+            pstmt.setBoolean(11, user.getCuratorRole()); // Added
             
             pstmt.executeUpdate();
         }
@@ -370,6 +366,20 @@ public class Database {
     // Validates a viewer user's login credentials.
     public boolean loginViewer(User user) {
         return loginRole2(user);
+    }
+    
+    // curator login validatiotn
+    public boolean loginCurator(User user) {
+        String query = "SELECT * FROM userDB WHERE userName = ? AND password = ? AND curatorRole = TRUE";
+        try (PreparedStatement pstmt = connection.prepareStatement(query)) {
+            pstmt.setString(1, user.getUserName());
+            pstmt.setString(2, user.getPassword());
+            ResultSet rs = pstmt.executeQuery();
+            return rs.next();
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return false;
     }
     
     
@@ -920,6 +930,7 @@ public class Database {
                 currentAdminRole = rs.getBoolean(9);
                 currentNewRole1 = rs.getBoolean(10);
                 currentNewRole2 = rs.getBoolean(11);
+                currentCuratorRole = rs.getBoolean("curatorRole");
                 return true;
             }
             return false;
@@ -1038,6 +1049,17 @@ public class Database {
                 return false;
             }
         }
+        if (role.compareTo("Curator") == 0) {
+            String query = "UPDATE userDB SET curatorRole = ? WHERE username = ?";
+            try (PreparedStatement pstmt = connection.prepareStatement(query)) {
+                pstmt.setString(1, value);
+                pstmt.setString(2, username);
+                pstmt.executeUpdate();
+                return true;
+            } catch (SQLException e) {
+                return false;
+            }
+        }
         return false;
     }
     
@@ -1055,6 +1077,21 @@ public class Database {
     public boolean getCurrentContributorRole() { return currentNewRole1; }
     public boolean getCurrentNewRole2() { return currentNewRole2; }
     public boolean getCurrentViewerRole() { return currentNewRole2; }
+    public boolean getCurrentCuratorRole() { return currentCuratorRole; }
+    
+    
+    /**
+     * UPDATE CURATOR AI FIELDS: Updates search tags and refined content for a lesson.
+     */
+    public boolean updateLessonCuratorAIFields(int id, String searchTags, String refinedContent) throws SQLException {
+        String sql = "UPDATE lessonsLearned SET searchTags = ?, refinedContent = ? WHERE id = ?";
+        try (PreparedStatement pstmt = connection.prepareStatement(sql)) {
+            pstmt.setString(1, searchTags != null ? searchTags.trim() : "");
+            pstmt.setString(2, refinedContent != null ? refinedContent.trim() : "");
+            pstmt.setInt(3, id);
+            return pstmt.executeUpdate() > 0;
+        }
+    }
 
     /*******
      * <p> Method: boolean setOneTimePassword(String username, String otp) </p>

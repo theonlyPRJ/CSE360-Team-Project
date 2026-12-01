@@ -78,6 +78,8 @@ public class GUISingleRoleDispatch {
 
         if (user.getAdminRole()) {
             guiAdminHome.ViewAdminHome.displayAdminHome(ps, user);
+        } else if (user.getCuratorRole()) {
+            guiCurator.ViewCuratorHome.displayCuratorHome(ps, user);
         } else if (user.getNewRole1()) {
             guiContributor.ViewContributorHome.displayContributorHome(ps, user);
         } else if (user.getNewRole2()) {

@@ -27,8 +27,9 @@ public class User {
     private String preferredFirstName;
     private String emailAddress;
     private boolean adminRole;
-    private boolean role1;
-    private boolean role2;
+    private boolean role1; // Contributor
+    private boolean role2; // Viewer
+    private boolean curatorRole;
     private String oneTimePassword = null;
     private boolean isOtpActive = false;
     
@@ -73,6 +74,23 @@ public class User {
         this.adminRole = r1;
         this.role1 = r2;
         this.role2 = r3;
+        this.curatorRole = false; // Default initialization
+    }
+    
+    // Overloaded constructor supporting Curator role initialization
+    public User(String userName, String password, String fn, String mn, String ln, String pfn, 
+            String ea, boolean r1, boolean r2, boolean r3, boolean curator) {
+        this.userName = userName;
+        this.password = password;
+        this.firstName = fn;
+        this.middleName = mn;
+        this.lastName = ln;
+        this.preferredFirstName = pfn;
+        this.emailAddress = ea;
+        this.adminRole = r1;
+        this.role1 = r2;
+        this.role2 = r3;
+        this.curatorRole = curator;
     }
 
     
@@ -117,6 +135,12 @@ public class User {
     public void setRole2User(boolean role) {
     	this.role2=role;
     }
+    
+    
+    public void setCuratorRole(boolean role) { 
+    	this.curatorRole = role; 
+    }
+    
     
     public void setOneTimePassword(String otp) { 
         this.oneTimePassword = otp; 
@@ -252,6 +276,10 @@ public class User {
      */
     // Gets the current value of the role2 attribute.
     public boolean getNewRole2() { return role2; }
+    
+    
+    // Gets the current value of the Curator role attribute.
+    public boolean getCuratorRole() { return curatorRole; }
 
         
     /*****
@@ -268,6 +296,7 @@ public class User {
     	if (adminRole) numRoles++;
     	if (role1) numRoles++;
     	if (role2) numRoles++;
+    	if (curatorRole) numRoles++;
     	return numRoles;
     }
     
