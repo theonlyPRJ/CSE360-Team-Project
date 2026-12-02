@@ -12,13 +12,13 @@ import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
-import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.layout.Pane;
 import javafx.scene.shape.Line;
 import javafx.scene.text.Font;
 import javafx.stage.Stage;
 import database.Database;
 import entityClasses.LessonLearned;
+import entityClasses.LessonLearnedList;
 import entityClasses.User;
 import guiTools.LessonValidation;
 import java.sql.SQLException;
@@ -28,13 +28,16 @@ import java.util.List;
  * <p> Title: ViewContributorHome Class. </p>
  * 
  * <p> Description: JavaFX Contributor Home Page implementing full CRUD controls
- * (Create, Read/Search, Update, Delete) and input validation for Lessons Learned.</p>
+ * (Create, Read/Search, Update, Delete), input validation, and Epic 6 AI-assisted
+ * lesson authoring feedback for Lessons Learned.</p>
  * 
  * <p> Copyright: Lynn Robert Carter © 2025 </p>
  * 
  * @author Lynn Robert Carter, Pranjal Singh
+ * @author Gauri Taneja (Epic 6 UI Integration)
  * 
  * @version 2.00        2026-10-06 Complete CRUD implementation for CSE 360 HW2
+ * @version 2.10        2026-11-29 Integrated Epic 6 writing assistant and similar lesson lookup panel
  *  
  */
 public class ViewContributorHome {
@@ -110,6 +113,10 @@ public class ViewContributorHome {
     protected static TextField text_TeamEffort = new TextField();
 
     protected static Button button_SaveExperience = new Button("Add Experience Info");
+
+    // Epic 6: AI-Assisted Lesson Authoring Controls
+    protected static Button button_CheckDraft = new Button("Check Draft");
+    protected static TextArea text_AssistantFeedback = new TextArea();
 
     /*-*******************************************************************************************
     Display and Setup Methods
@@ -268,7 +275,7 @@ public class ViewContributorHome {
 
         // Save Experience Info Action Handler 
         button_SaveExperience.setOnAction(e -> {
-        	try {
+            try {
                 int id = Integer.parseInt(text_LessonID.getText().trim());
                 String expDetails = text_ExperienceDetails.getText() == null ? "" : text_ExperienceDetails.getText().trim();
                 String teamEffort = text_TeamEffort.getText() == null ? "" : text_TeamEffort.getText().trim();
@@ -309,25 +316,21 @@ public class ViewContributorHome {
         });
 
         TableColumn<LessonLearned, Integer> colId = new TableColumn<>("ID");
-//        colId.setCellValueFactory(new PropertyValueFactory<>("id"));
         colId.setCellValueFactory(cellData -> 
         new javafx.beans.property.SimpleIntegerProperty(cellData.getValue().getId()).asObject());
         colId.setPrefWidth(45);
 
         TableColumn<LessonLearned, String> colTitle = new TableColumn<>("Title");
-//        colTitle.setCellValueFactory(new PropertyValueFactory<>("title"));
         colTitle.setCellValueFactory(cellData -> 
         new javafx.beans.property.SimpleStringProperty(cellData.getValue().getTitle()));
         colTitle.setPrefWidth(125);
 
         TableColumn<LessonLearned, String> colDesc = new TableColumn<>("Description");
-//        colDesc.setCellValueFactory(new PropertyValueFactory<>("description"));
         colDesc.setCellValueFactory(cellData -> 
         new javafx.beans.property.SimpleStringProperty(cellData.getValue().getDescription()));
         colDesc.setPrefWidth(150);
 
         TableColumn<LessonLearned, String> colCat = new TableColumn<>("Category");
-//        colCat.setCellValueFactory(new PropertyValueFactory<>("category"));
         colCat.setCellValueFactory(cellData -> 
         new javafx.beans.property.SimpleStringProperty(cellData.getValue().getCategory()));
         colCat.setPrefWidth(95);
@@ -473,6 +476,22 @@ public class ViewContributorHome {
         setupButtonUI(button_Quit, "Dialog", 16, 220, Pos.CENTER, width - 260, 600);
         button_Quit.setOnAction(event -> ControllerContributorHome.performQuit());
 
+        // Epic 6: Writing Assistant & Similar Lesson Lookup Panel (below table_Lessons)
+        setupButtonUI(button_CheckDraft, "Dialog", 12, 120, Pos.CENTER, 185, 545);
+        button_CheckDraft.setOnAction(e -> updateDraftAssistant());
+
+        text_AssistantFeedback.setLayoutX(330);
+        text_AssistantFeedback.setLayoutY(503);
+        text_AssistantFeedback.setPrefWidth(420);
+        text_AssistantFeedback.setPrefHeight(85);
+        text_AssistantFeedback.setEditable(false);
+        text_AssistantFeedback.setWrapText(true);
+        text_AssistantFeedback.setPromptText("Epic 6 Writing Assistant: completeness prompts, tips, and similar lessons appear here.");
+
+        text_Title.textProperty().addListener((obs, o, n) -> updateDraftAssistant());
+        text_Category.textProperty().addListener((obs, o, n) -> updateDraftAssistant());
+        text_Description.textProperty().addListener((obs, o, n) -> updateDraftAssistant());
+
         // Assemble Scene
         theRootPane.getChildren().addAll(
             label_PageTitle, label_UserDetails, button_UpdateThisUser, line_Separator1,
@@ -483,7 +502,8 @@ public class ViewContributorHome {
             button_SearchLessons, button_ViewAllLessons, label_Status, table_Lessons,
             line_Separator4, button_Logout, button_Quit, label_TimeSpent, text_TimeSpent, 
             label_TeamEffort, text_TeamEffort, label_ExperienceDetails, 
-            text_ExperienceDetails, button_SaveExperience
+            text_ExperienceDetails, button_SaveExperience,
+            button_CheckDraft, text_AssistantFeedback
         );
     }
 
@@ -497,7 +517,7 @@ public class ViewContributorHome {
      * view their own lessons) </p>
      */
     private static void loadAllLessonsIntoTable() {
-    	try {
+        try {
             if (theUser != null && theUser.getUserName() != null) {
                 refreshTableWithList(theDatabase.getLessonsByAuthor(theUser.getUserName()));
             } else {
@@ -506,6 +526,46 @@ public class ViewContributorHome {
         } catch (SQLException e) {
             System.err.println("Error fetching lessons from database: " + e.getMessage());
         }
+    }
+
+    /**
+     * Runs Epic 6 completeness prompts, writing tips, and similar-lesson lookup
+     * on the contributor's current draft without modifying the input fields.
+     * <p> Validated by Manual Tests {@code MT-E6-01} and {@code MT-E6-02}. </p>
+     */
+    private static void updateDraftAssistant() {
+        String title = text_Title.getText() == null ? "" : text_Title.getText();
+        String cat = text_Category.getText() == null ? "" : text_Category.getText();
+        String desc = text_Description.getText() == null ? "" : text_Description.getText();
+
+        List<String> prompts = ModelContributorHome.evaluateCompleteness(title, cat, desc);
+        List<String> tips = ModelContributorHome.suggestImprovements(title, desc);
+
+        // WHY: Displaying feedback in a read-only panel keeps contributor draft text
+        // untouched while providing live guidance and duplicate/similar-lesson awareness.
+        StringBuilder sb = new StringBuilder();
+        if (prompts.isEmpty() && tips.isEmpty()) {
+            sb.append("Draft looks complete.\n");
+        } else {
+            for (String p : prompts) sb.append(p).append("\n");
+            for (String t : tips) sb.append("[TIP] ").append(t).append("\n");
+        }
+
+        try {
+            LessonLearnedList repo = new LessonLearnedList(theDatabase.getAllLessons());
+            List<LessonLearned> similar = ModelContributorHome.findSimilarLessons(title, cat, desc, repo, 3);
+            if (!similar.isEmpty()) {
+                sb.append("Similar Lessons: ");
+                for (int i = 0; i < similar.size(); i++) {
+                    if (i > 0) sb.append(" | ");
+                    sb.append("#").append(similar.get(i).getId()).append(" ").append(similar.get(i).getTitle());
+                }
+            }
+        } catch (SQLException ex) {
+            sb.append("Similar lesson lookup unavailable.");
+        }
+
+        text_AssistantFeedback.setText(sb.toString().trim());
     }
 
     private static void refreshTableWithList(List<LessonLearned> list) {
