@@ -36,6 +36,7 @@ import java.util.Set;
  * @version 1.00		2025-08-15 Initial version
  * @version 1.01		2025-09-13 Updated JavaDoc description
  * @version 2.00		2026-11-29 Implemented Epic 6 writing assistant, completeness prompts, and similar lesson lookup
+ * @version 2.01		2026-12-02 Fixed multi-line punctuation check, zero-overlap category boost, and self-match exclusion
  */
 public class ModelContributorHome {
 
@@ -133,8 +134,11 @@ public class ModelContributorHome {
 			tips.add("Break long single-paragraph descriptions into short steps or bullet points.");
 		}
 
-		if (!cleanDesc.isEmpty() && !cleanDesc.matches(".*[.!?]$")) {
-			tips.add("End your description with clear punctuation for readability.");
+		if (!cleanDesc.isEmpty()) {
+			char lastChar = cleanDesc.charAt(cleanDesc.length() - 1);
+			if (lastChar != '.' && lastChar != '!' && lastChar != '?') {
+				tips.add("End your description with clear punctuation for readability.");
+			}
 		}
 
 		return Collections.unmodifiableList(tips);
@@ -162,6 +166,30 @@ public class ModelContributorHome {
 			String draftDescription,
 			LessonLearnedList existingLessons,
 			int maxResults) {
+		return findSimilarLessons(draftTitle, draftCategory, draftDescription, existingLessons, maxResults, -1);
+	}
+
+	/*******
+	 * <p> Method: findSimilarLessons </p>
+	 *
+	 * <p> Description: Overload that excludes a specific lesson ID (e.g., the record currently
+	 * being edited) so contributors do not see their own lesson listed as a duplicate. </p>
+	 *
+	 * @param draftTitle       drafted lesson title
+	 * @param draftCategory    drafted lesson category
+	 * @param draftDescription drafted lesson description
+	 * @param existingLessons  repository list of existing lessons
+	 * @param maxResults       maximum number of matches to return
+	 * @param excludeLessonId  lesson ID to exclude from results (or &lt;= 0 to include all)
+	 * @return ranked list of similar {@code LessonLearned} items
+	 */
+	public static List<LessonLearned> findSimilarLessons(
+			String draftTitle,
+			String draftCategory,
+			String draftDescription,
+			LessonLearnedList existingLessons,
+			int maxResults,
+			int excludeLessonId) {
 		if (existingLessons == null || maxResults <= 0) {
 			return Collections.emptyList();
 		}
@@ -183,14 +211,21 @@ public class ModelContributorHome {
 		String cleanCategory = draftCategory == null ? "" : draftCategory.trim();
 
 		for (LessonLearned lesson : allLessons) {
-			if (lesson == null) {
+			if (lesson == null || (excludeLessonId > 0 && lesson.getId() == excludeLessonId)) {
 				continue;
 			}
 			Set<String> lessonTokens = tokenize(
 				(lesson.getTitle() == null ? "" : lesson.getTitle()) + " "
 				+ (lesson.getDescription() == null ? "" : lesson.getDescription()));
 
-			double score = jaccard(draftTokens, lessonTokens);
+			double overlap = jaccard(draftTokens, lessonTokens);
+			// Require actual token overlap before applying a category boost so unrelated
+			// lessons in the same category do not appear as false positives.
+			if (overlap <= 0.0) {
+				continue;
+			}
+
+			double score = overlap;
 			if (!cleanCategory.isEmpty()
 					&& lesson.getCategory() != null
 					&& cleanCategory.equalsIgnoreCase(lesson.getCategory().trim())) {
