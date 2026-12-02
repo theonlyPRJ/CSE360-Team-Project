@@ -1,14 +1,13 @@
 package guiViewer;
 
-import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import database.Database;
-import database.DatabaseCurationDAO;
 import entityClasses.LessonLearned;
 import javafx.stage.Stage;
 
@@ -29,8 +28,8 @@ import javafx.stage.Stage;
  *
  * <p> Copyright: Lynn Robert Carter © 2026 </p>
  *
- * @author Pranjal Singh
- * @version 2.00    2026-11-30 TP3 Viewer Phase 3 MVC Controller
+ * @author Pranjal Singh, Junbo You
+ * @version 3.00    2026-11-30 TP3 Viewer Phase 3 MVC Controller
  */
 public class ControllerViewerHome {
 
@@ -65,21 +64,26 @@ public class ControllerViewerHome {
     }
 
     /**
-     * Loads curator-approved search tags from {@link DatabaseCurationDAO} into the Viewer model
+     * Loads curator-approved search tags directly from the {@link Database} into the Viewer model
      * so Viewer keyword searches honor Epic 1 enhanced search matching (US-S1.3).
      *
      * <p> Validated by: {@code ViewerPhase3JUnitTest.testControllerLoadsApprovedTagsFromH2()}. </p>
      *
-     * @param connection active JDBC connection (may be null if tags are not yet persisted)
+     * @param db active Database instance (may be null if tags are not yet persisted)
      * @param model active ModelViewerHome instance
      */
-    protected static void performLoadApprovedTags(Connection connection, ModelViewerHome model) {
-        if (connection == null || model == null) {
+    protected static void performLoadApprovedTags(Database db, ModelViewerHome model) {
+        if (db == null || model == null) {
             return;
         }
         try {
-            DatabaseCurationDAO curationDAO = new DatabaseCurationDAO(connection);
-            Map<Integer, String> tagsMap = curationDAO.getAllApprovedTagsMap();
+            Map<Integer, String> tagsMap = new LinkedHashMap<>();
+            List<LessonLearned> lessons = db.getAllLessons();
+            for (LessonLearned lesson : lessons) {
+                if (lesson.getSearchTags() != null) {
+                    tagsMap.put(lesson.getId(), lesson.getSearchTags());
+                }
+            }
             model.setApprovedTagsMap(tagsMap);
         } catch (SQLException ex) {
             System.err.println("Viewer load approved tags error: " + ex.getMessage());

@@ -120,18 +120,18 @@ public class ViewViewerHome {
      * @param connection optional JDBC connection containing {@code lessonSearchTags}
      * @param seedLessons initial list of lessons to display
      */
-    public static void displayStandaloneWindow(Stage ps, User user, Connection connection,
-                                               List<LessonLearned> seedLessons) {
-        if (theView == null) {
-            theView = new ViewViewerHome();
-        }
-        theView.theStage = ps;
-        theView.theUser = user;
-        theView.theDatabase = null;
-        theView.model.setAllLessons(seedLessons);
-        ControllerViewerHome.performLoadApprovedTags(connection, theView.model);
-        theView.buildAndShowScene(ps, theView.model.getAllLessons());
-    }
+    public static void displayStandaloneWindow(Stage ps, User user, Database database,
+            List<LessonLearned> seedLessons) {
+		if (theView == null) {
+		theView = new ViewViewerHome();
+		}
+		theView.theStage = ps;
+		theView.theUser = user;
+		theView.theDatabase = database;
+		theView.model.setAllLessons(seedLessons);
+		ControllerViewerHome.performLoadApprovedTags(database, theView.model);
+		theView.buildAndShowScene(ps, theView.model.getAllLessons());
+	}
 
     /**
      * Builds the full Viewer split-pane layout and renders it on the target Stage.
