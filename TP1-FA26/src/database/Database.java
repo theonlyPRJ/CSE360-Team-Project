@@ -8,6 +8,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.sql.Connection;
 
 import entityClasses.User;
 
@@ -1097,6 +1098,15 @@ public class Database {
     public boolean getCurrentNewRole2() { return currentNewRole2; }
     public boolean getCurrentViewerRole() { return currentNewRole2; }
     public boolean getCurrentCuratorRole() { return currentCuratorRole; }
+    
+    /**
+     * Exposes the active JDBC connection for specialized DAOs such as DatabaseCurationDAO.
+     * 
+     * @return the active java.sql.Connection instance
+     */
+    public Connection getConnection() {
+        return this.connection;
+    }
     
     
     /**

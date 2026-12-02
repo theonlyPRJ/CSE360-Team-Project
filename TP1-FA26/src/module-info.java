@@ -8,4 +8,5 @@ module FoundationsF26 {
 	
 	opens applicationMain to javafx.graphics, javafx.fxml;
 	opens guiAdminHome to javafx.base, javafx.controls;
+	opens guiCurator to javafx.base, javafx.graphics, javafx.controls;
 }
