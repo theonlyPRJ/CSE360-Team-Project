@@ -157,6 +157,11 @@ public class ControllerUserLogin {
 				if (loginResult) {
 					guiAdminHome.ViewAdminHome.displayAdminHome(theStage, user);
 				}
+			} else if (user.getCuratorRole()) {
+			    loginResult = theDatabase.loginCurator(user);
+			    if (loginResult) {
+			        guiCurator.ViewCuratorHome.displayCuratorHome(theStage, user);
+			    }
 			} else if (user.getNewRole1()) {
 				loginResult = theDatabase.loginRole1(user);
 				if (loginResult) {

@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import entityClasses.CuratorAIService;
 import entityClasses.LessonLearned;
 
 /*******
@@ -32,8 +31,8 @@ import entityClasses.LessonLearned;
  *
  * <p> Copyright: Lynn Robert Carter © 2026 </p>
  *
- * @author Pranjal Singh
- * @version 2.00    2026-11-30 TP3 Viewer Phase 3 MVC Model
+ * @author Pranjal Singh, Junbo You
+ * @version 3.00    2026-11-30 TP3 Viewer Phase 3 MVC Model
  */
 public class ModelViewerHome {
 
@@ -124,9 +123,6 @@ public class ModelViewerHome {
      * lesson title, description, category, and curator-approved search tags (Viewer Story 2
      * and US-S1.3).
      *
-     * <p> WHY: Delegates matching to {@link CuratorAIService#matchesEnhancedSearch} so Viewer
-     * search automatically benefits from Epic 1 synonym tags without duplicating search logic. </p>
-     *
      * <p> Validated by: {@code ViewerPhase3JUnitTest.testKeywordSearchMatchesTitleDescriptionAndApprovedTags()},
      * {@code ViewerPhase3JUnitTest.testKeywordSearchZeroMatchesAndBlankReset()}, and
      * {@code ViewerPhase3JUnitTest.testCategoryFilterCombinedWithKeywordSearch()}. </p>
@@ -150,7 +146,7 @@ public class ModelViewerHome {
                 }
             }
             String approvedTags = approvedTagsMap.getOrDefault(lesson.getId(), "");
-            if (CuratorAIService.matchesEnhancedSearch(lesson, approvedTags, keyword)) {
+            if (matchesEnhancedSearch(lesson, approvedTags, keyword)) {
                 matches.add(lesson);
             }
         }
@@ -158,6 +154,22 @@ public class ModelViewerHome {
         currentMatches.clear();
         currentMatches.addAll(matches);
         return getCurrentMatches();
+    }
+
+    /**
+     * Helper method matching keyword against title, description, category, and approved tags.
+     */
+    private boolean matchesEnhancedSearch(LessonLearned lesson, String approvedTags, String keyword) {
+        if (keyword == null || keyword.trim().isEmpty()) {
+            return true;
+        }
+        String kw = keyword.trim().toLowerCase();
+        String title = lesson.getTitle() != null ? lesson.getTitle().toLowerCase() : "";
+        String desc = lesson.getDescription() != null ? lesson.getDescription().toLowerCase() : "";
+        String cat = lesson.getCategory() != null ? lesson.getCategory().toLowerCase() : "";
+        String tags = approvedTags != null ? approvedTags.toLowerCase() : "";
+
+        return title.contains(kw) || desc.contains(kw) || cat.contains(kw) || tags.contains(kw);
     }
 
     /**

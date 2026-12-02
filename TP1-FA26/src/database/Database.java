@@ -8,6 +8,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.sql.Connection;
 
 import entityClasses.User;
 
@@ -147,6 +148,25 @@ public class Database {
 				+ "searchTags CLOB, "
 				+ "refinedContent CLOB)";
 		statement.execute(lessonsTable);
+		
+		// Create the merged statistics table for Epic 3 & 4
+	    String mergedStatsTable = "CREATE TABLE IF NOT EXISTS mergedStatistics ("
+	            + "id INT AUTO_INCREMENT PRIMARY KEY, "
+	            + "parentLessonId INT DEFAULT 0, "
+	            + "category VARCHAR(255) NOT NULL, "
+	            + "sourceLessonIds VARCHAR(500) NOT NULL, "
+	            + "instanceCount INT NOT NULL, "
+	            + "meanMinutes DOUBLE NOT NULL, "
+	            + "medianMinutes DOUBLE NOT NULL, "
+	            + "minMinutes INT NOT NULL, "
+	            + "maxMinutes INT NOT NULL, "
+	            + "combinedEffortSummary CLOB, "
+	            + "internalAssessmentNote CLOB, "
+	            + "isVisibleToContributor BOOLEAN DEFAULT FALSE NOT NULL, "
+	            + "createdByCurator VARCHAR(255) NOT NULL, "
+	            + "createdAt BIGINT NOT NULL"
+	            + ")";
+	    statement.execute(mergedStatsTable);
 
 		// Ensure column additions for existing H2 database files
 		try {
@@ -1064,7 +1084,7 @@ public class Database {
     }
     
     
-// Attribute getters for current user session
+    // Attribute getters for current user session
     public String getCurrentUsername() { return currentUsername; }
     public String getCurrentPassword() { return currentPassword; }
     public String getCurrentFirstName() { return currentFirstName; }
@@ -1078,6 +1098,15 @@ public class Database {
     public boolean getCurrentNewRole2() { return currentNewRole2; }
     public boolean getCurrentViewerRole() { return currentNewRole2; }
     public boolean getCurrentCuratorRole() { return currentCuratorRole; }
+    
+    /**
+     * Exposes the active JDBC connection for specialized DAOs such as DatabaseCurationDAO.
+     * 
+     * @return the active java.sql.Connection instance
+     */
+    public Connection getConnection() {
+        return this.connection;
+    }
     
     
     /**
@@ -1550,5 +1579,144 @@ private boolean persistLockState(entityClasses.LessonLearned lesson) throws SQLE
         pstmt.setInt(8, lesson.getId());
         return pstmt.executeUpdate() > 0;
     }
+}
+
+//=========================================================================
+//EPIC 3 & 4: MERGED EFFORT STATISTICS OPERATIONS
+//=========================================================================
+
+public int saveMergedStats(entityClasses.MergedEffortStats stats) throws SQLException {
+ if (stats == null) {
+     return -1;
+ }
+ String insertSql = "INSERT INTO mergedStatistics ("
+         + "parentLessonId, category, sourceLessonIds, instanceCount, "
+         + "meanMinutes, medianMinutes, minMinutes, maxMinutes, "
+         + "combinedEffortSummary, internalAssessmentNote, "
+         + "isVisibleToContributor, createdByCurator, createdAt"
+         + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+ try (PreparedStatement pstmt = connection.prepareStatement(insertSql, Statement.RETURN_GENERATED_KEYS)) {
+     pstmt.setInt(1, stats.getParentLessonId());
+     pstmt.setString(2, stats.getCategory());
+     pstmt.setString(3, stats.getSourceLessonIds());
+     pstmt.setInt(4, stats.getInstanceCount());
+     pstmt.setDouble(5, stats.getMeanMinutes());
+     pstmt.setDouble(6, stats.getMedianMinutes());
+     pstmt.setInt(7, stats.getMinMinutes());
+     pstmt.setInt(8, stats.getMaxMinutes());
+     pstmt.setString(9, stats.getCombinedEffortSummary());
+     pstmt.setString(10, stats.getInternalAssessmentNote());
+     pstmt.setBoolean(11, stats.isVisibleToContributor());
+     pstmt.setString(12, stats.getCreatedByCurator());
+     pstmt.setLong(13, stats.getCreatedAt());
+
+     int affected = pstmt.executeUpdate();
+     if (affected > 0) {
+         try (ResultSet keys = pstmt.getGeneratedKeys()) {
+             if (keys.next()) {
+                 int generatedId = keys.getInt(1);
+                 stats.setId(generatedId);
+                 return generatedId;
+             }
+         }
+     }
+ }
+ return -1;
+}
+
+public List<entityClasses.MergedEffortStats> getAllMergedStats() throws SQLException {
+ List<entityClasses.MergedEffortStats> results = new ArrayList<>();
+ String querySql = "SELECT * FROM mergedStatistics ORDER BY id DESC";
+
+ try (PreparedStatement pstmt = connection.prepareStatement(querySql);
+      ResultSet rs = pstmt.executeQuery()) {
+     while (rs.next()) {
+         results.add(mapMergedStatsRow(rs, true));
+     }
+ }
+ return results;
+}
+
+public List<entityClasses.MergedEffortStats> getVisibleStatsForContributor(int parentLessonId) throws SQLException {
+ List<entityClasses.MergedEffortStats> results = new ArrayList<>();
+ String querySql = (parentLessonId > 0)
+         ? "SELECT id, parentLessonId, category, instanceCount, meanMinutes, medianMinutes, "
+             + "minMinutes, maxMinutes, combinedEffortSummary, isVisibleToContributor, createdAt "
+             + "FROM mergedStatistics WHERE isVisibleToContributor = TRUE "
+             + "AND (parentLessonId = ? OR parentLessonId = 0) ORDER BY id DESC"
+         : "SELECT id, parentLessonId, category, instanceCount, meanMinutes, medianMinutes, "
+             + "minMinutes, maxMinutes, combinedEffortSummary, isVisibleToContributor, createdAt "
+             + "FROM mergedStatistics WHERE isVisibleToContributor = TRUE ORDER BY id DESC";
+
+ try (PreparedStatement pstmt = connection.prepareStatement(querySql)) {
+     if (parentLessonId > 0) {
+         pstmt.setInt(1, parentLessonId);
+     }
+     try (ResultSet rs = pstmt.executeQuery()) {
+         while (rs.next()) {
+             results.add(mapMergedStatsRow(rs, false));
+         }
+     }
+ }
+ return results;
+}
+
+public java.util.Optional<entityClasses.MergedEffortStats> findMergedStatsById(int statsId) throws SQLException {
+ if (statsId <= 0) {
+     return java.util.Optional.empty();
+ }
+ String querySql = "SELECT * FROM mergedStatistics WHERE id = ?";
+ try (PreparedStatement pstmt = connection.prepareStatement(querySql)) {
+     pstmt.setInt(1, statsId);
+     try (ResultSet rs = pstmt.executeQuery()) {
+         if (rs.next()) {
+             return java.util.Optional.of(mapMergedStatsRow(rs, true));
+         }
+     }
+ }
+ return java.util.Optional.empty();
+}
+
+public boolean updateStatsVisibility(int statsId, boolean visibleToContributor) throws SQLException {
+ if (statsId <= 0) {
+     return false;
+ }
+ String updateSql = "UPDATE mergedStatistics SET isVisibleToContributor = ? WHERE id = ?";
+ try (PreparedStatement pstmt = connection.prepareStatement(updateSql)) {
+     pstmt.setBoolean(1, visibleToContributor);
+     pstmt.setInt(2, statsId);
+     return pstmt.executeUpdate() > 0;
+ }
+}
+
+public boolean deleteMergedStats(int statsId) throws SQLException {
+ if (statsId <= 0) {
+     return false;
+ }
+ String deleteSql = "DELETE FROM mergedStatistics WHERE id = ?";
+ try (PreparedStatement pstmt = connection.prepareStatement(deleteSql)) {
+     pstmt.setInt(1, statsId);
+     return pstmt.executeUpdate() > 0;
+ }
+}
+
+private entityClasses.MergedEffortStats mapMergedStatsRow(ResultSet rs, boolean includeStaffFields) throws SQLException {
+ return new entityClasses.MergedEffortStats(
+         rs.getInt("id"),
+         rs.getInt("parentLessonId"),
+         rs.getString("category"),
+         includeStaffFields ? rs.getString("sourceLessonIds") : "[Anonymized]",
+         rs.getInt("instanceCount"),
+         rs.getDouble("meanMinutes"),
+         rs.getDouble("medianMinutes"),
+         rs.getInt("minMinutes"),
+         rs.getInt("maxMinutes"),
+         rs.getString("combinedEffortSummary"),
+         includeStaffFields ? rs.getString("internalAssessmentNote") : "",
+         rs.getBoolean("isVisibleToContributor"),
+         includeStaffFields ? rs.getString("createdByCurator") : "Curator",
+         rs.getLong("createdAt")
+ );
 }
 }

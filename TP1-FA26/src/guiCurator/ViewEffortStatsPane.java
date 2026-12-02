@@ -5,7 +5,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
-import database.DatabaseStatsDAO;
+import database.Database;
 import entityClasses.EffortStatsAggregator;
 import entityClasses.LessonLearned;
 import entityClasses.MergedEffortStats;
@@ -51,7 +51,7 @@ import javafx.stage.Stage;
  */
 public class ViewEffortStatsPane extends BorderPane {
 
-    private final DatabaseStatsDAO statsDAO;
+	private final Database theDatabase;
     private final User activeUser;
 
     private final ObservableList<LessonLearned> lessonItems = FXCollections.observableArrayList();
@@ -68,14 +68,13 @@ public class ViewEffortStatsPane extends BorderPane {
     /**
      * Constructs the Effort Statistics and Visibility Controls pane.
      *
-     * @param connection active JDBC connection for {@link DatabaseStatsDAO}
      * @param activeUser currently logged-in Curator or Staff user
      * @param availableLessons list of LessonLearned instances available to merge
      * @throws SQLException if database initialization or initial load fails
      */
-    public ViewEffortStatsPane(Connection connection, User activeUser, List<LessonLearned> availableLessons)
+    public ViewEffortStatsPane(Database database, User activeUser, List<LessonLearned> availableLessons)
             throws SQLException {
-        this.statsDAO = new DatabaseStatsDAO(connection);
+        this.theDatabase = database;
         this.activeUser = activeUser;
 
         if (availableLessons != null) {
@@ -106,15 +105,15 @@ public class ViewEffortStatsPane extends BorderPane {
      * @param availableLessons list of lessons to display for merging
      * @throws SQLException if DAO initialization fails
      */
-    public static void displayStandaloneWindow(Stage stage, Connection connection,
-                                               User activeUser, List<LessonLearned> availableLessons)
-            throws SQLException {
-        ViewEffortStatsPane pane = new ViewEffortStatsPane(connection, activeUser, availableLessons);
-        Scene scene = new Scene(pane, 1080, 720);
-        stage.setTitle("Lessons Learned System — Curator Effort Statistics & Visibility (Epic 3 & 4)");
-        stage.setScene(scene);
-        stage.show();
-    }
+    public static void displayStandaloneWindow(Stage stage, Database database,
+            User activeUser, List<LessonLearned> availableLessons)
+		throws SQLException {
+		ViewEffortStatsPane pane = new ViewEffortStatsPane(database, activeUser, availableLessons);
+		Scene scene = new Scene(pane, 1080, 720);
+		stage.setTitle("Lessons Learned System — Curator Effort Statistics & Visibility (Epic 3 & 4)");
+		stage.setScene(scene);
+		stage.show();
+		}
 
     /**
      * Builds the top section containing the multi-select LessonLearned table and merge controls (US-S3.1).
@@ -312,7 +311,7 @@ public class ViewEffortStatsPane extends BorderPane {
                     textInternalNote.getText(),
                     checkVisibleToContributor.isSelected()
             );
-            int newId = statsDAO.saveMergedStats(merged);
+            int newId = theDatabase.saveMergedStats(merged);
             if (newId > 0) {
                 textInternalNote.clear();
                 textParentLessonId.clear();
@@ -338,7 +337,7 @@ public class ViewEffortStatsPane extends BorderPane {
         }
         boolean newState = !selected.isVisibleToContributor();
         try {
-            if (statsDAO.updateStatsVisibility(selected.getId(), newState)) {
+            if (theDatabase.updateStatsVisibility(selected.getId(), newState)) {
                 refreshCuratorStatsTable();
                 setStatus("Updated Stat #" + selected.getId() + " visibility to: "
                         + (newState ? "Visible to Contributor" : "Staff/Curator Only") + ".", "#16A34A");
@@ -354,7 +353,7 @@ public class ViewEffortStatsPane extends BorderPane {
      */
     private void handlePreviewContributorView() {
         try {
-            List<MergedEffortStats> visibleOnly = statsDAO.getVisibleStatsForContributor(0);
+            List<MergedEffortStats> visibleOnly = theDatabase.getVisibleStatsForContributor(0);
             statsItems.setAll(visibleOnly);
             setStatus("Contributor Preview Active (US-S4.2): Showing " + visibleOnly.size()
                     + " anonymized summary record(s). All Staff/Curator Only records are hidden.", "#2563EB");
@@ -373,7 +372,7 @@ public class ViewEffortStatsPane extends BorderPane {
             return;
         }
         try {
-            if (statsDAO.deleteMergedStats(selected.getId())) {
+            if (theDatabase.deleteMergedStats(selected.getId())) {
                 refreshCuratorStatsTable();
                 setStatus("Deleted Stat #" + selected.getId() + ".", "#16A34A");
             }
@@ -387,7 +386,7 @@ public class ViewEffortStatsPane extends BorderPane {
      */
     private void refreshCuratorStatsTable() {
         try {
-            List<MergedEffortStats> allStats = statsDAO.getAllMergedStats();
+            List<MergedEffortStats> allStats = theDatabase.getAllMergedStats();
             statsItems.setAll(allStats);
         } catch (SQLException ex) {
             setStatus("Database error loading merged statistics: " + ex.getMessage(), "#DC2626");
