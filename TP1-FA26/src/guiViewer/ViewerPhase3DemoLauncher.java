@@ -1,12 +1,10 @@
 package guiViewer;
 
-import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.List;
 
-import database.DatabaseCurationDAO;
+import database.Database;
 import entityClasses.LessonLearned;
 import entityClasses.User;
 import javafx.application.Application;
@@ -17,18 +15,18 @@ import javafx.stage.Stage;
  *
  * <p> Description: Lightweight standalone JavaFX Application launcher for verifying
  * {@link ViewViewerHome} (Viewer Phase 3 Stories 1-3 plus US-S1.3 Enhanced Search) in isolation.
- * Seeds an ephemeral in-memory H2 database with curator-approved search tags and realistic
+ * Seeds an in-memory database with curator-approved search tags and realistic
  * lessons so developers and graders can test browsing, keyword searching, and lesson
  * exploration with zero external setup. </p>
  *
  * <p> Copyright: Lynn Robert Carter © 2026 </p>
  *
  * @author Pranjal Singh
- * @version 1.00    2026-11-30 Standalone UI Test Launcher for Viewer Phase 3
+ * @version 2.00    2026-12-01 Standalone UI Test Launcher for Viewer Phase 3
  */
 public class ViewerPhase3DemoLauncher extends Application {
 
-    private Connection demoConnection;
+    private Database demoDatabase;
 
     /**
      * Launches the JavaFX runtime.
@@ -40,22 +38,16 @@ public class ViewerPhase3DemoLauncher extends Application {
     }
 
     /**
-     * Initializes an isolated in-memory H2 database with curator-approved tags, seeds realistic
-     * lessons, and launches {@link ViewViewerHome}.
+     * Initializes an isolated database instance, seeds realistic lessons with search tags,
+     * and launches {@link ViewViewerHome}.
      *
      * @param primaryStage primary JavaFX stage
      */
     @Override
     public void start(Stage primaryStage) {
         try {
-            demoConnection = DriverManager.getConnection(
-                    "jdbc:h2:mem:viewer_phase3_demo;DB_CLOSE_DELAY=-1", "sa", "");
-
-            // Seed Epic 1 curator-approved search tags so Viewer US-S1.3 search can be tested live
-            DatabaseCurationDAO curationDAO = new DatabaseCurationDAO(demoConnection);
-            curationDAO.saveApprovedTags(101, "h2, jdbc, persistence, startup-lock", "CuratorPranjal");
-            curationDAO.saveApprovedTags(102, "javafx, tableview, lambda, java25-reflection", "CuratorPranjal");
-            curationDAO.saveApprovedTags(103, "cwe-89, sqli, preparedstatement, security", "CuratorPranjal");
+            demoDatabase = new Database();
+            demoDatabase.connectToDatabase();
 
             User viewerUser = new User(
                     "ViewerStudent", "ValidPass1!", "Alex", "", "Morgan",
@@ -99,8 +91,18 @@ public class ViewerPhase3DemoLauncher extends Application {
             l3.setVerified(true);
             l3.setEndorsementCount(5);
 
-            List<LessonLearned> sampleLessons = Arrays.asList(l1, l2, l3);
-            ViewViewerHome.displayStandaloneWindow(primaryStage, viewerUser, demoConnection, sampleLessons);
+            // Save lessons and assign search tags directly through the Database instance
+            demoDatabase.createLesson(l1);
+            demoDatabase.updateLessonCuratorAIFields(l1.getId(), "h2, jdbc, persistence, startup-lock", "");
+
+            demoDatabase.createLesson(l2);
+            demoDatabase.updateLessonCuratorAIFields(l2.getId(), "javafx, tableview, lambda, java25-reflection", "");
+
+            demoDatabase.createLesson(l3);
+            demoDatabase.updateLessonCuratorAIFields(l3.getId(), "cwe-89, sqli, preparedstatement, security", "");
+
+            List<LessonLearned> sampleLessons = demoDatabase.getAllLessons();
+            ViewViewerHome.displayStandaloneWindow(primaryStage, viewerUser, demoDatabase, sampleLessons);
         } catch (SQLException ex) {
             System.err.println("Failed to launch Viewer Phase 3 demo: " + ex.getMessage());
             ex.printStackTrace();
@@ -108,18 +110,12 @@ public class ViewerPhase3DemoLauncher extends Application {
     }
 
     /**
-     * Closes the ephemeral in-memory H2 connection on window close.
+     * Closes the database connection on window close.
      */
     @Override
     public void stop() {
-        if (demoConnection != null) {
-            try {
-                if (!demoConnection.isClosed()) {
-                    demoConnection.close();
-                }
-            } catch (SQLException ex) {
-                System.err.println("Warning closing Viewer demo H2 connection: " + ex.getMessage());
-            }
+        if (demoDatabase != null) {
+            demoDatabase.closeConnection();
         }
     }
 }
