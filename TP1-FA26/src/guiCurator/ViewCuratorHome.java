@@ -23,9 +23,10 @@ import javafx.stage.Stage;
 /*******
  * <p> Title: ViewCuratorHome Class. </p>
  * 
- * <p> Description: Unified Curator Home Page integrating Epic 1 & 2 (AI Search Tags & 
- * Lesson Refinement) and Epic 3 & 4 (Effort Statistics & Visibility Controls) into a 
- * tabbed JavaFX workspace accessible from the main login workflow. </p>
+ * <p> Description: Unified Curator Home Page integrating Epic 1 and 2 (AI Search Tags and
+ * Lesson Refinement), Epic 3 and 4 (Effort Statistics and Visibility Controls), and Epic 5
+ * (Full-Lesson and Field-Level Locking) into a tabbed JavaFX workspace accessible from the
+ * main login workflow. </p>
  * 
  * <p> Copyright: Lynn Robert Carter © 2026 </p>
  */
@@ -40,6 +41,7 @@ public class ViewCuratorHome {
     protected static Stage theStage;
     protected static User theUser;
     private static Scene theViewCuratorScene;
+    private static ViewCuratorLockingPane lockingPane;
 
     private ViewCuratorHome() {
     }
@@ -47,6 +49,9 @@ public class ViewCuratorHome {
     /**
      * Entry point called by GUISingleRoleDispatch and ControllerMultipleRoleDispatch
      * when a user logs in or switches to the Curator role.
+     * 
+     * @param ps primary JavaFX stage
+     * @param user authenticated Curator user
      */
     public static void displayCuratorHome(Stage ps, User user) {
         theStage = ps;
@@ -55,6 +60,8 @@ public class ViewCuratorHome {
         if (theView == null) {
             theView = new ViewCuratorHome();
             theViewCuratorScene = theView.buildUnifiedCuratorScene();
+        } else if (lockingPane != null) {
+            lockingPane.refreshLessons();
         }
 
         try {
@@ -63,7 +70,7 @@ public class ViewCuratorHome {
             System.err.println("User details lookup warning: " + e.getMessage());
         }
 
-        theStage.setTitle("CSE 360 Foundations: Curator Home Page (Epics 1–4)");
+        theStage.setTitle("CSE 360 Foundations: Curator Home Page (Epics 1-5)");
         theStage.setScene(theViewCuratorScene);
         theStage.show();
     }
@@ -78,7 +85,7 @@ public class ViewCuratorHome {
         header.setAlignment(Pos.CENTER_LEFT);
         header.setStyle("-fx-background-color: #0F172A;");
 
-        Label lblTitle = new Label("Curator Home Page — AI Lesson Curation & Statistics");
+        Label lblTitle = new Label("Curator Home Page - AI Lesson Curation, Statistics, and Locking");
         lblTitle.setStyle("-fx-text-fill: #FFFFFF; -fx-font-size: 16px; -fx-font-weight: bold;");
 
         Region spacer = new Region();
@@ -94,7 +101,7 @@ public class ViewCuratorHome {
         header.getChildren().addAll(lblTitle, spacer, lblUser, btnUpdateAccount);
         root.setTop(header);
 
-        // 2. Center TabPane hosting Epics 1-2 and Epics 3-4 Workspaces
+        // 2. Center TabPane hosting Epics 1-2, Epics 3-4, and Epic 5 Workspaces
         TabPane tabPane = new TabPane();
         tabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
 
@@ -107,7 +114,7 @@ public class ViewCuratorHome {
             System.err.println("Error loading lessons for Curator tabs: " + ex.getMessage());
         }
 
-        // Tab 1: Epics 1 & 2 (AI Tags, Enhanced Search, Clarity Diff & Audit Trail)[cite: 17]
+        // Tab 1: Epics 1 & 2 (AI Tags, Enhanced Search, Clarity Diff & Audit Trail)
         Tab tabEpics12 = new Tab("AI Search Tags & Refinement (Epics 1 & 2)");
         try {
             ViewCuratorRefinementPane refinementPane = new ViewCuratorRefinementPane(
@@ -117,7 +124,7 @@ public class ViewCuratorHome {
             tabEpics12.setContent(new Label("Error loading Epics 1 & 2 workspace: " + ex.getMessage()));
         }
 
-        // Tab 2: Epics 3 & 4 (Effort Stats Merging & Visibility Controls)[cite: 18]
+        // Tab 2: Epics 3 & 4 (Effort Stats Merging & Visibility Controls)
         Tab tabEpics34 = new Tab("Effort Statistics & Visibility (Epics 3 & 4)");
         try {
             ViewEffortStatsPane statsPane = new ViewEffortStatsPane(
@@ -127,7 +134,12 @@ public class ViewCuratorHome {
             tabEpics34.setContent(new Label("Error loading Epics 3 & 4 workspace: " + ex.getMessage()));
         }
 
-        tabPane.getTabs().addAll(tabEpics12, tabEpics34);
+        // Tab 3: Epic 5 (Full-Lesson and Field-Level Locking)
+        Tab tabEpic5 = new Tab("Lesson & Field Locking (Epic 5)");
+        lockingPane = new ViewCuratorLockingPane(theDatabase, theUser, allLessons);
+        tabEpic5.setContent(lockingPane);
+
+        tabPane.getTabs().addAll(tabEpics12, tabEpics34, tabEpic5);
         root.setCenter(tabPane);
 
         // 3. Bottom Footer Bar (Logout & Quit)
